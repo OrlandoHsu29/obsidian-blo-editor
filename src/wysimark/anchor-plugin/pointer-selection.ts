@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react'
 import { Editor, Element as SlateElement, Node, Path, Point, Range, Text } from 'slate'
 import { ReactEditor } from 'slate-react'
-import { isPointerSelecting, mediaRangeFromPointer, pointerRangeFromPoint, preservePointerSelectionClick, tableEdgeRangeFromPointer, setPointerSelection, startPointerSelection } from '../../blocks/pointer-selection'
+import { caretRangeFromPointer, isPointerSelecting, mediaRangeFromPointer, pointerRangeFromPoint, preservePointerSelectionClick, tableEdgeRangeFromPointer, setPointerSelection, startPointerSelection } from '../../blocks/pointer-selection'
 import { mediaContentSelector } from '../../blocks/structured-block'
 import { prepareLinkBoundaryInput } from './link-input'
 import { isIconOnlyLink, pointAfterLink, pointBeforeLink, selectLink } from './link-keyboard'
@@ -49,7 +49,7 @@ export function linkIconSelectionRange(editor: Editor, path: number[], anchor: P
   return { anchor, focus: before ? pointBeforeLink(editor, path) : start }
 }
 
-/** Correct native dragging only over icons; leave label characters to the browser. */
+/** Correct inline boundaries and recover drags where Chromium stops extending its range. */
 export function trackLinkIconSelection(editor: Editor, event: MouseEvent<HTMLElement>): (() => void) | undefined {
   // A table or boundary handler may already own this gesture. Starting another
   // tracker would restore its text anchor over that handler's cell range.
@@ -72,7 +72,7 @@ export function trackLinkIconSelection(editor: Editor, event: MouseEvent<HTMLEle
   let startLink = hit
   let startPoint: Point | undefined
   if (!startLink) {
-    const caret = doc.caretRangeFromPoint(x, y)
+    const caret = caretRangeFromPointer(host, x, y)
     const point = caret && ReactEditor.toSlatePoint(editor, [caret.startContainer, caret.startOffset], { exactMatch: false, suppressThrow: true })
     startPoint=point??undefined
     if (point) {
@@ -118,7 +118,7 @@ export function trackLinkIconSelection(editor: Editor, event: MouseEvent<HTMLEle
     win.cancelAnimationFrame(frame); frame = 0
     win.removeEventListener('blur', cleanup)
   }
-  const correct = (event: globalThis.MouseEvent, blockRange?: Range) => {
+  const correct = (event: globalThis.MouseEvent, blockRange?: Range, recoverStalled = false) => {
     if (!active || correcting || !anchor?.current) return
     if (isPointerSelecting(editor) || editor.wysimark.readOnly || host.isConnected === false) { cleanup(); return }
     blockRange ??= mediaRangeFromPointer(editor,host,event.clientX,event.clientY,anchor.current)
@@ -126,7 +126,8 @@ export function trackLinkIconSelection(editor: Editor, event: MouseEvent<HTMLEle
     if(blockRange||tableEdgeRange)managedDrag=true
     const native = doc.getSelection(), node = native?.focusNode
     const focusElement = node?.nodeType === 1 ? node as Element : node?.parentElement
-    const hit = doc.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLAnchorElement>('a[data-link-icon]')
+    const pointed = doc.elementFromPoint(event.clientX, event.clientY)
+    const hit = pointed?.closest<HTMLAnchorElement>('a[data-link-icon]')
     const focused = focusElement?.closest<HTMLAnchorElement>('a[data-link-icon]')
     let current: Range | null | undefined
     // The icon's margins and leading edge still belong to its selection boundary.
@@ -148,16 +149,24 @@ export function trackLinkIconSelection(editor: Editor, event: MouseEvent<HTMLEle
       lastLink = link
       break
     }
-    // Ordinary text dragging belongs to the browser until it crosses an icon
-    // or non-editable media.
-    if (!target && !lastLink && !managedDrag && !tableEdgeRange) return
     current ??= native && ReactEditor.toSlateRange(editor, native, { exactMatch: false, suppressThrow: true })
+    let recovered: Range | undefined
+    if (!target && !lastLink && !managedDrag && !tableEdgeRange) {
+      // Give Chromium a frame to extend the selection first. Inside inline code
+      // its range can also stall after selecting the first few characters.
+      if (!recoverStalled) return
+      const inCode = pointed?.closest('[data-inline-code]')
+      if (!inCode && current && Range.isExpanded(current)) return
+      recovered = pointerRangeFromPoint(editor, host, event.clientX, event.clientY, anchor.current)
+      if (!recovered || Range.isCollapsed(recovered)) return
+      managedDrag = true
+    }
     // Chromium can restart its native drag anchor at the label's first text
     // point after crossing contentEditable=false. Keep the original anchor
     // throughout the gesture, including after the pointer leaves the icon.
     const linkRange = target?.gap ? { anchor: anchor.current, focus: target.gap } :
       target && linkIconSelectionRange(editor, target.path, anchor.current, target.before)
-    const range = tableEdgeRange ?? blockRange ?? linkRange ?? (
+    const range = tableEdgeRange ?? blockRange ?? linkRange ?? recovered ?? (
       managedDrag ? pointerRangeFromPoint(editor,host,event.clientX,event.clientY,anchor.current) :
       current ? { anchor: anchor.current, focus: current.focus } : undefined)
     if (!range) return
@@ -190,10 +199,11 @@ export function trackLinkIconSelection(editor: Editor, event: MouseEvent<HTMLEle
     // Native selection is updated after mousemove. Normalize it before Slate's
     // selectionchange listener, and once before paint if the native caret did
     // not change while crossing the non-editable icon.
-    if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; if (pointer) correct(pointer) })
+    if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; if (pointer) correct(pointer, undefined, true) })
   }
   const selectionChanged = () => { if (moved && pointer) correct(pointer) }
   const preventDrag = (event: DragEvent) => {
+    if (!managedDrag && moved && pointer) correct(pointer, undefined, true)
     if (!managedDrag && !(event.target as HTMLElement | null)?.closest?.('a[data-link-icon]')) return
     event.preventDefault(); event.stopPropagation()
   }

@@ -192,6 +192,41 @@ test('a native range that collapses on release is restored from the press and re
  cleanup();
 });
 
+test('a stalled native drag highlights the pointer range before release and keeps following the mouse',()=>{
+ const f=fixture();f.missIcon();
+ const anchor={path:[0,0],offset:4}, first={path:[0,1,0],offset:2}, last={path:[0,1,0],offset:4};
+ f.setNativeCaret(anchor);
+ f.selection.range={anchor,focus:anchor};
+ const cleanup=trackLinkIconSelection(f.e,f.event);
+ f.setNativeCaret(first);
+ f.dispatch('mousemove',{clientX:108});
+ f.paint();
+ assert.deepEqual(f.e.selection,{anchor,focus:first});
+ assert.deepEqual(f.selection.range,f.e.selection);
+ f.setNativeCaret(last);
+ f.dispatch('mousemove',{clientX:124});
+ assert.deepEqual(f.selection.range,{anchor,focus:last});
+ f.dispatch('mouseup',{clientX:124});
+ assert.deepEqual(f.e.selection,{anchor,focus:last});
+ cleanup();
+});
+
+test('a partly selected inline code follows the pointer when native highlighting stalls',()=>{
+ const f=fixture();f.missIcon();
+ const anchor={path:[0,0],offset:4}, partial={path:[0,1,0],offset:2}, focus={path:[0,1,0],offset:5};
+ f.setNativeCaret(anchor);
+ const cleanup=trackLinkIconSelection(f.e,f.event);
+ const doc=f.event.currentTarget.ownerDocument;
+ const code={getClientRects:()=>[{left:90,right:140,top:10,bottom:30}]};
+ doc.elementFromPoint=()=>({closest:selector=>selector==='[data-inline-code]'?code:null});
+ f.selection.range={anchor,focus:partial};
+ f.setNativeCaret(focus);
+ f.dispatch('mousemove',{clientX:130});
+ f.paint();
+ assert.deepEqual(f.selection.range,{anchor,focus});
+ cleanup();
+});
+
 test('a later claimed move cancels queued link corrections and releases references',()=>{
  const f=fixture(),cleanup=trackLinkIconSelection(f.e,f.event);
  f.dispatch('mousemove');assert.equal(f.frames.size,1);

@@ -1,15 +1,23 @@
 import type { MouseEvent } from 'react'
-import { Editor, Element, Node, Point, Text } from 'slate'
+import { Editor, Element, Node, Path, Point, Range, Text } from 'slate'
 import { ReactEditor } from 'slate-react'
-import { startPointerSelection } from '../../blocks/pointer-selection'
+import { caretRangeFromPointer, startPointerSelection } from '../../blocks/pointer-selection'
 
-/** Chromium loses its drag anchor when entering an inline from its left margin. */
+/** Keep one anchor when a drag starts in inline code or at its leading edge. */
 export function startInlineCodeDrag(editor: Editor, event: MouseEvent<HTMLElement>): (() => void) | undefined {
   if (editor.wysimark.readOnly || event.button !== 0 || event.detail > 1 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return
   const target = event.target as HTMLElement
-  const document = event.currentTarget.ownerDocument
-  const hit = document.caretRangeFromPoint(event.clientX, event.clientY)
+  const hit = caretRangeFromPointer(event.currentTarget, event.clientX, event.clientY)
   const point = hit && ReactEditor.toSlatePoint(editor, [hit.startContainer, hit.startOffset], { exactMatch: false, suppressThrow: true })
+  const inside = target.closest('[data-inline-code]')
+  if (inside && point) {
+    const path = ReactEditor.findPath(editor, ReactEditor.toSlateNode(editor, inside))
+    if (Path.isAncestor(path, point.path)) {
+      // A press on already-selected text can still move it with native drag/drop.
+      if (editor.selection && Range.isExpanded(editor.selection) && Range.includes(editor.selection, point)) return
+      return startPointerSelection(editor, point, event)
+    }
+  }
   // The clickable area of a caret includes half of the preceding glyph. It is
   // wider than the CSS margin, and its size changes with zoom and font metrics.
   let boundaryCode: HTMLElement | undefined

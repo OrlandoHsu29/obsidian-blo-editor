@@ -9,7 +9,7 @@ import type { TableColumnAlign, TableElement } from '../types'
 import { useBlockToolbarPosition } from '../../use-reposition/hooks/use-block-toolbar-position'
 import { editorOverlayViewport } from '../../use-reposition/observe-anchored-overlay'
 import { structuredBlockBounds } from '../../../blocks/structured-block'
-import { pointerRangeFromPoint, preservePointerSelectionClick, setPointerSelection, tableCellFromPointer } from '../../../blocks/pointer-selection'
+import { preservePointerSelectionClick, setPointerSelection, tableCellFromDragPoint, tableCellFromPointer } from '../../../blocks/pointer-selection'
 import { TableContext } from './table-context'
 
 type Position = { left: number; top: number }
@@ -40,7 +40,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
     if (readOnly) return
     const table = ReactEditor.toDOMNode(editor, element) as HTMLTableElement
     const doc = table.ownerDocument, win = doc.defaultView!
-    const host = ReactEditor.toDOMNode(editor, editor)
+    const frame = table.closest<HTMLElement>('.blo-table-frame') ?? table
     let origin: Path | undefined, snapped: Range | undefined
     let enteringEdit = false, selectingMultipleCells = false
     // Text drags inside the cell being edited are driven by the pointer and
@@ -113,12 +113,12 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       if (showingInsertions) { showingInsertions = false; setInsertions([]) }
     }
     setInsertions(previous => previous.length ? [] : previous)
-    const cellAt = (event: MouseEvent) => {
-      const cell = tableCellFromPointer(event.target, event.clientX, event.clientY)
+    const cellPath = (cell: HTMLElement | undefined) => {
       if (!cell || cell.closest('table') !== table) return
       const node = ReactEditor.toSlateNode(editor, cell)
       return Element.isElement(node) && node.type === 'table-cell' ? ReactEditor.findPath(editor, node) : undefined
     }
+    const cellAt = (event: MouseEvent) => cellPath(tableCellFromPointer(event.target, event.clientX, event.clientY))
     const synchronize = () => {
       if (!snapped || repairing) return
       repairing = true
@@ -240,17 +240,9 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
         }
         return
       }
-      const cell = cellAt(event)
-      if (!cell) {
-        if (table.contains(event.target as globalThis.Node)) return
-        const range = pointerRangeFromPoint(editor, host, event.clientX, event.clientY, Editor.start(editor, origin))
-        if (!range || Path.isAncestor(origin.slice(0, -2), range.focus.path)) return
-        selectingMultipleCells = false
-        snapped = range
-        event.preventDefault()
-        synchronize()
-        return
-      }
+      event.preventDefault()
+      const cell = cellPath(tableCellFromDragPoint(table, frame, event))
+      if (!cell) return
       selectingMultipleCells = !Path.equals(cell, origin)
       if (selectingMultipleCells || snapped) {
         const path = Path.parent(Path.parent(origin))
@@ -259,7 +251,6 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
         const left = Math.min(origin[origin.length - 1], cell[cell.length - 1])
         const right = Math.max(origin[origin.length - 1], cell[cell.length - 1])
         snapped = { anchor: Editor.start(editor, [...path, top, left]), focus: Editor.end(editor, [...path, bottom, right]) }
-        event.preventDefault()
         if (!selectingMultipleCells) selectTableCell(editor, cell)
         synchronize()
       }

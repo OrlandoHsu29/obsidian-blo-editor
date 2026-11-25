@@ -7,7 +7,7 @@ const {withHistory}=require('slate-history');
 const loaded=new Module('pointer-selection.cjs');
 loaded.require=id=>id==='slate-react'?{ReactEditor:{focus(){},toDOMNode:e=>e.host,toDOMPoint:(_e,p)=>[{point:p},p.offset],toSlatePoint:(_e,[n])=>n.point,toSlateNode:(_e,el)=>el.node,findPath:(e,node)=>[e.children.indexOf(node)]}}:require(id);
 loaded._compile(buildSync({stdin:{contents:`export * from './src/blocks/pointer-selection';export {selectBoundaryFromPointer} from './src/blocks/boundary-pointer';export {selectLink} from './src/wysimark/anchor-plugin/link-keyboard';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['slate','slate-react'],write:false}).outputFiles[0].text,'pointer-selection.cjs');
-const {startPointerSelection,isPointerSelecting,consumePointerSelectionClick,selectLink,selectBoundaryFromPointer}=loaded.exports;
+const {startPointerSelection,isPointerSelecting,consumePointerSelectionClick,selectLink,selectBoundaryFromPointer,tableCellFromDragPoint}=loaded.exports;
 function fixture(){
  const e=withHistory(createEditor());e.wysimark={};e.isInline=n=>n.type==='anchor';e.children=[{type:'paragraph',children:[{text:'body'},{type:'anchor',href:'https://example.test',children:[{text:'Title'}]},{text:'after'}]}];
  const listeners=new Map(),classes=new Set();let target={path:[0,1,0],offset:2};
@@ -33,20 +33,74 @@ test('blur and unmount release drag protection, visual state and all point refer
  for(const blur of [false,true]){const f=fixture();f.dispatch('mousemove');assert.equal(Editor.pointRefs(f.e).size,1);assert(f.classes.size);if(blur)f.dispatch('win:blur');else f.cleanup();assert.equal(f.listeners.size,0);assert.equal(f.classes.size,0);assert.equal(Editor.pointRefs(f.e).size,0);assert.equal(isPointerSelecting(f.e),false);assert.equal(Range.isExpanded(f.e.selection),true);assert.equal(Node.string(f.e),'bodyTitleafter');f.cleanup()}
 });
 
-test('dragging right from an unordered marker gap starts at the beginning of that item',()=>{
+for (const type of ['unordered-list-item','ordered-list-item']) test(`dragging right from a ${type} marker selects the leading text`,()=>{
  const f=fixture();f.cleanup();
- const item={type:'unordered-list-item',depth:0,children:[{text:'Signal low'}]};
+ const item={type,depth:0,children:[{text:'Signal low'}]};
  f.e.children.push(item);
  f.setTarget({path:[1,0],offset:9});
  const box={getBoundingClientRect:()=>({left:30,right:52,top:12,bottom:33})};
- const li={node:item,querySelector:selector=>selector.endsWith('[data-list-marker]')?box:{getBoundingClientRect:()=>({left:58})}};
- const down={...f.event,type:'mousedown',button:0,detail:1,clientX:51,clientY:20,
-  target:{closest:selector=>selector.startsWith('li')?li:null},stopPropagation(){}};
+ const li={node:item,querySelector:selector=>selector.includes('[data-list-marker]')?box:{getBoundingClientRect:()=>({left:58})}};
+ const down={...f.event,type:'mousedown',button:0,detail:1,clientX:35,clientY:20,
+  target:{closest:selector=>selector.startsWith('li')?li:selector.startsWith('button.wysimark-list-number')&&type==='ordered-list-item'?box:null},stopPropagation(){}};
+ const before=f.e.selection;
  assert.equal(selectBoundaryFromPointer(f.e,down),true);
- assert.deepEqual(f.e.selection.anchor,{path:[1,0],offset:0});
+ if(type==='ordered-list-item'){
+  assert.deepEqual(f.e.selection,before);
+  assert.equal(selectBoundaryFromPointer(f.e,{...down,type:'click'}),false);
+ }
  f.setTarget({path:[1,0],offset:6});
  f.dispatch('mousemove');f.dispatch('mouseup',{button:0});
+ assert.deepEqual(f.e.selection.anchor,{path:[1,0],offset:0});
  assert.equal(Editor.string(f.e,f.e.selection),'Signal');
  assert.equal(Range.isBackward(f.e.selection),false);
  assert.equal(f.e.history.undos.length,0);
+});
+
+test('dragging outside a table projects the pointer onto the original grid and preserves its column',()=>{
+ const table={getBoundingClientRect:()=>({left:0,right:400,top:20,bottom:200})};
+ const frame={getBoundingClientRect:()=>({left:100,right:350})};
+ const otherTable={};
+ const makeCell=(left,right,owner=table)=>({
+  getBoundingClientRect:()=>({left,right,top:160,bottom:200}),
+  closest:selector=>selector==='table'?owner:undefined,
+ });
+ const middle=makeCell(200,300),right=makeCell(300,400),other=makeCell(300,500,otherTable);
+ const hit=cell=>({nodeType:1,closest:()=>cell});
+ const calls=[];
+ table.ownerDocument={elementFromPoint(x,y){calls.push([x,y]);return hit(x<300?middle:right)}};
+ assert.equal(tableCellFromDragPoint(table,frame,{target:hit(middle),clientX:250,clientY:180}),middle);
+ assert.deepEqual(calls,[]);
+ assert.equal(tableCellFromDragPoint(table,frame,{target:null,clientX:250,clientY:260}),middle);
+ assert.equal(tableCellFromDragPoint(table,frame,{target:hit(other),clientX:450,clientY:180}),right);
+ assert.deepEqual(calls,[[250,199],[349,180]]);
+ table.ownerDocument.elementFromPoint=()=>hit(other);
+ assert.equal(tableCellFromDragPoint(table,frame,{target:null,clientX:450,clientY:180}),undefined);
+});
+
+test('a custom text drag starting in a table cell cannot extend into surrounding paragraphs',()=>{
+ const f=fixture();f.cleanup();
+ f.e.children=[
+  {type:'paragraph',children:[{text:'Before'}]},
+  {type:'table',children:[{type:'table-row',children:[{type:'table-cell',children:[{text:'Cell text'}]}]}]},
+  {type:'paragraph',children:[{text:'After'}]},
+ ];
+ const doc=f.event.currentTarget.ownerDocument;
+ const cell={getBoundingClientRect:()=>({left:10,right:70,top:10,bottom:40})};
+ doc.elementFromPoint=x=>x===30?{nodeType:1,closest:selector=>selector==='td,th'?cell:null}:null;
+ const path=[1,0,0,0];
+ const cleanup=startPointerSelection(f.e,{path,offset:4},f.event);
+ f.setTarget({path:[0,0],offset:2});f.dispatch('mousemove');
+ assert.deepEqual(f.e.selection.focus,{path,offset:0});
+ f.setTarget({path:[2,0],offset:3});f.dispatch('mouseup',{button:0});
+ assert.deepEqual(f.e.selection.focus,{path,offset:9});
+ cleanup();
+});
+
+test('the lower edge of a wrapped inline code fragment maps to the text on the same line',()=>{
+ const code={getClientRects:()=>[
+  {left:60,right:100,top:10,bottom:30},{left:10,right:70,top:44,bottom:64},
+ ]};
+ const doc={elementFromPoint:()=>({closest:()=>code}),caretRangeFromPoint:(x,y)=>({x,y})};
+ const host={ownerDocument:doc,contains:node=>node===code};
+ assert.deepEqual(loaded.exports.caretRangeFromPointer(host,35,62),{x:35,y:54});
 });

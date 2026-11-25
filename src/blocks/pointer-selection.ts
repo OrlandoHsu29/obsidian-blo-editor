@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react'
-import { Editor, Point, Range, Transforms } from 'slate'
+import { Editor, Element, Point, Range, Transforms } from 'slate'
 import { ReactEditor } from 'slate-react'
 import { mediaContentSelector } from './structured-block'
 import { rangeToMediaBlock } from './boundary'
@@ -57,6 +57,25 @@ export function tableCellFromPointer(target: EventTarget | null, x: number, y: n
   if (x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom) return cell
 }
 
+/** Project an outgoing cell drag onto the visible edge of its starting table. */
+export function tableCellFromDragPoint(table: HTMLTableElement, frame: HTMLElement,
+  event: Pick<globalThis.MouseEvent, 'target' | 'clientX' | 'clientY'>): HTMLElement | undefined {
+  const { clientX: x, clientY: y } = event
+  const cell = tableCellFromPointer(event.target, x, y)
+  if (cell?.closest('table') === table) return cell
+
+  const bounds = table.getBoundingClientRect(), clip = frame.getBoundingClientRect()
+  const left = Math.max(bounds.left, clip.left), right = Math.min(bounds.right, clip.right)
+  if (right <= left || bounds.bottom <= bounds.top) return
+  const project = (value: number, min: number, max: number) => {
+    const inset = Math.min(1, (max - min) / 2)
+    return Math.max(min + inset, Math.min(value, max - inset))
+  }
+  const cx = project(x, left, right), cy = project(y, bounds.top, bounds.bottom)
+  const edge = tableCellFromPointer(table.ownerDocument.elementFromPoint(cx, cy), cx, cy)
+  if (edge?.closest('table') === table) return edge
+}
+
 /** The browser can return a cell caret even when the pointer is outside the grid. */
 export function tableGapFromPointer(editor: Editor, host: HTMLElement, x: number, y: number): { outside?: Point; edge: Point } | undefined {
   const doc=host.ownerDocument
@@ -96,6 +115,19 @@ export function tableEdgeRangeFromPointer(editor: Editor, host: HTMLElement, x: 
   if (gap) return { anchor, focus: gap.outside ?? gap.edge }
 }
 
+export function caretRangeFromPointer(host: HTMLElement, x: number, y: number): globalThis.Range | null {
+  const doc = host.ownerDocument
+  const code = doc.elementFromPoint(x, y)?.closest<HTMLElement>('[data-inline-code]')
+  if (code && host.contains(code)) {
+    // A code chip extends below its glyphs. Hit-test through the center of
+    // the pointed line so Chromium maps its padding to text on that line.
+    const line = Array.from(code.getClientRects()).find(rect =>
+      x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)
+    if (line) return doc.caretRangeFromPoint(x, (line.top + line.bottom) / 2)
+  }
+  return doc.caretRangeFromPoint(x, y)
+}
+
 /** Once a drag crosses non-editable media, resolve its endpoint from the
  * pointer, rather than reading back the DOM selection we just corrected. */
 export function pointerRangeFromPoint(editor: Editor, host: HTMLElement, x: number, y: number, anchor: Point): Range | undefined {
@@ -103,7 +135,7 @@ export function pointerRangeFromPoint(editor: Editor, host: HTMLElement, x: numb
   if (media) return media
   const tableEdge=tableEdgeRangeFromPointer(editor,host,x,y,anchor)
   if(tableEdge)return tableEdge
-  const hit = host.ownerDocument.caretRangeFromPoint(x, y)
+  const hit = caretRangeFromPointer(host, x, y)
   if (!hit || !host.contains(hit.startContainer)) return
   const focus = ReactEditor.toSlatePoint(editor, [hit.startContainer, hit.startOffset], { exactMatch: false, suppressThrow: true })
   if (!focus) return
@@ -112,15 +144,23 @@ export function pointerRangeFromPoint(editor: Editor, host: HTMLElement, x: numb
   return rangeToMediaBlock(editor, focus.path[0], anchor) ?? { anchor, focus }
 }
 
+function clampToStartingCell(editor: Editor, point: Point, doc: Document, x: number, y: number) {
+  if (!tableCellFromPointer(doc.elementFromPoint(x, y), x, y)) return
+  const cell = Editor.above(editor, { at: point, match: node => Element.isElement(node) && node.type === 'table-cell' })
+  if (!cell) return
+  const start = Editor.start(editor, cell[1]), end = Editor.end(editor, cell[1])
+  return (point: Point) => Point.isBefore(point, start) ? start : Point.isAfter(point, end) ? end : point
+}
+
 /** Preserve the real Slate anchor when a boundary click replaces native mousedown. */
 export function startPointerSelection(editor: Editor, point: Point,
   event: Pick<MouseEvent<HTMLElement>, 'clientX' | 'clientY' | 'currentTarget' | 'preventDefault'>, placeCaret = true, initial?: Range,
   clampPoint?: (point: Point) => Point): () => void {
   resetPointerSelection(editor)
-  const clamp = clampPoint ?? ((value: Point) => value)
   const anchor = Editor.pointRef(editor, point)
   const host = event.currentTarget, doc = host.ownerDocument, win = doc.defaultView!
   const startX = event.clientX, startY = event.clientY
+  const clamp = clampPoint ?? clampToStartingCell(editor, point, doc, startX, startY) ?? ((value: Point) => value)
   const session: Session = { suppressClickUntil: 0 }
   sessions.set(editor, session)
   event.preventDefault()

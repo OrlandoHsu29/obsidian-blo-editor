@@ -153,7 +153,7 @@ function alphabeticNumber(number: number): string {
   return label
 }
 /** The nearest heading scopes numbering; an unnumbered heading blocks inherited paths. */
-export function resolveOrderedNumbers(nodes: Node[]) {
+export function resolveOrderedNumbers(nodes: Node[], redundantStarts?: Set<Node>) {
   const counters=new Map<number,Map<number,number>>(), numbers=new Map<Node,number>(),numberLabels=new Map<Node,string>()
   const ancestors:{level:number;depth:number;path?:string}[]=[]
   for(const node of nodes) {
@@ -173,7 +173,10 @@ export function resolveOrderedNumbers(nodes: Node[]) {
     if(isListBlock(node)||headingLevel!==undefined)for(const level of counts.keys())if(level>depth)counts.delete(level)
     if(Element.isElement(node)&&node.type==='ordered-list-item') {
       const block=node as Block
-      const number=block.__numbering==='explicit'&&block.start!==undefined?block.start:restartsNumbering(block)?1:(counts.get(depth)||0)+1
+      const continued=(counts.get(depth)||0)+1
+      const explicitStart=block.__numbering==='explicit'?block.start:undefined
+      const number=explicitStart??(restartsNumbering(block)?1:continued)
+      if(explicitStart===continued)redundantStarts?.add(node)
       counts.set(depth,number);numbers.set(node,number)
       // Subheadings use an independent lowercase alphabetic sequence.
       if(headingLevel===5)numberLabels.set(node,`${alphabeticNumber(number)}.`)
@@ -324,10 +327,21 @@ export function moveBlockGroup(editor: Editor, from: number, target: number, pos
   const drop=blockDropTarget(group,target,position,requestedDepth)
   if(!drop)return false
   const {end}=group,{destination,depth}=drop,delta=depth-group.depth
-  const nodes=editor.children.slice(from,end).map(node=>({...node,...depthProps(node,blockDepth(node)+delta)}))
   const adjusted=destination>end-1?destination-(end-from):destination
   if(adjusted===from&&delta===0)return false
+  const first = Math.min(from, destination), last = Math.max(end, destination)
+  const moving = editor.children.slice(from, end)
+  const redundantStarts = new Set<Node>()
+  if (moving.some(node => Element.isElement(node) && node.type === 'ordered-list-item') &&
+    editor.children.slice(first, last).some(node => Element.isElement(node) && node.__numbering === 'explicit')) {
+    resolveOrderedNumbers(editor.children, redundantStarts)
+  }
   batch(editor,()=>{
+    // Starts that were already the next number should follow their new position.
+    for (let i = first; redundantStarts.size && i < last; i++) {
+      if (redundantStarts.has(editor.children[i])) Transforms.unsetNodes(editor, ['start','__numbering'], { at: [i] })
+    }
+    const nodes=editor.children.slice(from,end).map(node=>({...node,...depthProps(node,blockDepth(node)+delta)}))
     for(let i=end-1;i>=from;i--)Transforms.removeNodes(editor,{at:[i]})
     Transforms.insertNodes(editor,nodes,{at:[adjusted]})
     Transforms.select(editor,Editor.start(editor,[adjusted]))

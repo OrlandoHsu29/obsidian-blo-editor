@@ -1,6 +1,6 @@
-import { Editor, Element, Node, Path, Range, Text } from 'slate'
+import { Editor, Element, Path, Range, Text } from 'slate'
 import type { Descendant } from 'slate'
-import { blockDepth, isEditorSpacer, isListBlock } from './model'
+import { blockDepth, canIndentBlock, isEditorSpacer, isListBlock } from './model'
 
 function styledTextBlock(node: Descendant): node is Element {
   return Element.isElement(node) && (node.type === 'heading' || isListBlock(node) || node.type === 'paragraph' && !!node.__subtitle)
@@ -13,22 +13,44 @@ function inlineContent(editor: Editor, node: Element): Descendant[] | undefined 
   if (children.length === 1 && Element.isElement(first) && (first.type === 'heading' || first.type === 'paragraph')) return inlineContent(editor, first)
 }
 
+export function emptyPasteTarget(editor: Editor) {
+  if (!editor.selection || !Range.isCollapsed(editor.selection)) return
+  return Editor.above<Element>(editor, {
+    mode: 'highest',
+    match: node => Element.isElement(node) && (node.type === 'paragraph' || isListBlock(node)) &&
+      !!inlineContent(editor, node)?.every(child => Text.isText(child) && child.text === ''),
+  })
+}
+
 /** Ordinary prose supplies content, rather than replacing the destination style. */
 export function pasteTextContent(editor: Editor, fragment: Descendant[]): Descendant[] {
   const first = fragment[0], selection = editor.selection
-  if (!selection || fragment.length !== 1 || !Element.isElement(first)) return fragment
-  if (Range.isCollapsed(selection) && (first.type === 'image-block' ||
-    first.type === 'paragraph' && !Node.string(first).includes('\n'))) {
-    const target = Editor.above<Element>(editor, { match: node => Element.isElement(node) && node.type === 'paragraph' })?.[0]
-    if (target && !target.__subtitle && !isEditorSpacer(target) && Editor.isEmpty(editor, target)) {
-      const depth = blockDepth(target), quoteDepth = target.__quoteIndent
-      if (depth || quoteDepth) return [{ ...first, __blockDepth: depth, ...(quoteDepth ? { __quoteIndent: quoteDepth } : {}) }]
+  if (!selection) return fragment
+  const target = emptyPasteTarget(editor)?.[0]
+  if (target && !target.__subtitle && !isEditorSpacer(target) && canIndentBlock(target)) {
+    const list = isListBlock(target)
+    if (list && fragment.length === 1 && Element.isElement(first) && first.type === 'paragraph' && !first.__subtitle) {
+      return first.children
     }
+    const depth = blockDepth(target), quoteDepth = target.__quoteIndent ?? 0
+    if (depth || quoteDepth) return fragment.map(node => {
+      if (!Element.isElement(node) || isEditorSpacer(node) || !canIndentBlock(node)) return node
+      const nextDepth = Math.min(32, depth + blockDepth(node))
+      const block = list && node.type === 'paragraph'
+        ? { ...node, type: target.type, depth: nextDepth, ...(target.type === 'task-list-item' ? { checked: false } : {}) } as Element
+        : node
+      return {
+        ...block,
+        ...(depth ? { __blockDepth: nextDepth, ...(isListBlock(block) ? { depth: nextDepth } : {}) } : {}),
+        ...(quoteDepth ? { __quoteIndent: Math.min(32, quoteDepth + (node.__quoteIndent ?? 0)) } : {}),
+      }
+    })
   }
+  if (fragment.length !== 1 || !Element.isElement(first)) return fragment
   if (first.type !== 'paragraph' || first.__subtitle) return fragment
-  const target = Editor.above(editor, { at: Range.start(selection), match: n => Element.isElement(n) && styledTextBlock(n), mode: 'lowest' })
-  if (!target || !Path.isAncestor(target[1], Range.end(selection).path) ||
-    !(target[0].children as Descendant[]).every(child => Text.isText(child) || editor.isInline(child as Element))) return fragment
+  const styledTarget = Editor.above(editor, { at: Range.start(selection), match: n => Element.isElement(n) && styledTextBlock(n), mode: 'lowest' })
+  if (!styledTarget || !Path.isAncestor(styledTarget[1], Range.end(selection).path) ||
+    !(styledTarget[0].children as Descendant[]).every(child => Text.isText(child) || editor.isInline(child as Element))) return fragment
   return first.children
 }
 

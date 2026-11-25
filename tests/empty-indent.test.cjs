@@ -142,12 +142,47 @@ test('single-line text and an image replace an indented blank without losing its
  const image=images.children.find(node=>node.type==='image-block');assert(image);assert.equal(blockDepth(image),2);
 });
 
-test('multiline Markdown pasted into an indented blank uses the pasted blocks’ own depths',()=>{
+test('multiline Markdown pasted into an indented blank inherits its depth on every line',()=>{
  for(const markdown of ['first\nsecond','first\n\nsecond']) {
   const e=fixture([p('parent'),p('',2),p('following')]);Transforms.select(e,Editor.start(e,[1]));
   createPasteMarkdownMethods(e).pasteMarkdown(markdown);
-  assert.equal(blockDepth(e.children[1]),0);assert.match(Node.string(e.children[1]),/^first/);
+  const pasted=e.children.filter(node=>/^(first|second)/.test(Node.string(node)));
+  assert(pasted.length);
+  assert(pasted.every(node=>blockDepth(node)===2));
+  assert.equal(blockDepth(e.children.at(-1)),0);
  }
+});
+
+test('pasting a nested list into an indented blank adds to its relative depths and supports undo',()=>{
+ const e=fixture([p('parent'),p('',1),p('following')]);
+ Transforms.select(e,Editor.start(e,[1]));
+ const before=structuredClone(e.children);
+ createPasteMarkdownMethods(e).pasteMarkdown('- item\n    - nested\n- sibling');
+ const pasted=e.children.slice(1,-1);
+ assert.deepEqual(pasted.map(blockDepth),[1,2,1]);
+ assert.deepEqual(pasted.map(node=>node.depth),[1,2,1]);
+ assert.deepEqual(parse(serialize(e.children)).slice(1,-1).map(blockDepth),[1,2,1]);
+ e.undo();assert.deepEqual(e.children,before);
+});
+
+for(const type of ['unordered-list-item','ordered-list-item','task-list-item']) {
+ test(`pasting multiple paragraphs into an indented empty ${type} keeps style and depth`,()=>{
+  const item={type,depth:1,__blockDepth:1,...(type==='task-list-item'?{checked:false}:{}),children:[{text:''}]};
+  const e=fixture([p('parent'),item,p('following')]);
+  Transforms.select(e,Editor.start(e,[1]));
+  createPasteMarkdownMethods(e).pasteMarkdown('first\n\nsecond');
+  const pasted=e.children.filter(node=>['first','second'].includes(Node.string(node)));
+  assert.deepEqual(pasted.map(node=>[node.type,blockDepth(node),node.depth]),[[type,1,1],[type,1,1]]);
+  assert(!e.children.some(node=>node.type===type&&!Node.string(node)));
+ });
+}
+
+test('explicit pasted list items inherit the empty list destination depth and keep their own styles',()=>{
+ const e=fixture([p('parent'),{type:'ordered-list-item',depth:1,children:[{text:''}]},p('following')]);
+ Transforms.select(e,Editor.start(e,[1]));
+ createPasteMarkdownMethods(e).pasteMarkdown('- item\n    - nested');
+ const pasted=e.children.filter(node=>['item','nested'].includes(Node.string(node)));
+ assert.deepEqual(pasted.map(node=>[node.type,blockDepth(node)]),[['unordered-list-item',1],['unordered-list-item',2]]);
 });
 
 const markdownTable='| A | B |\n| --- | --- |\n| C | D |';

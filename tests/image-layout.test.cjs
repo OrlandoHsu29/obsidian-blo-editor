@@ -64,6 +64,16 @@ test('image paste at the right caret groups pictures and text still starts a sep
  assert(editor.children.some(node=>node.type==='paragraph'&&Node.string(node)==='New text'));
 });
 
+test('pasting over a selected standalone image appends to its right and undo restores the original',()=>{
+ const editor=rowFixture([namedImage('one'),paragraph('After')]);
+ Transforms.select(editor,Editor.start(editor,[0]));
+ const before=structuredClone(editor.children);
+ editor.insertFragment([namedImage('two')]);
+ assert.deepEqual(pictures(editor).map(node=>node.url),['attachments/one.png','attachments/two.png']);
+ assert.equal(Node.string(editor.children.at(-1)),'After');
+ editor.undo();assert.deepEqual(editor.children,before);
+});
+
 test('moving to either side preserves order and supports undo and redo',()=>{
  for(const slot of [0,1]){
   const editor=rowFixture([namedImage('one'),namedImage('two'),paragraph('After')]);

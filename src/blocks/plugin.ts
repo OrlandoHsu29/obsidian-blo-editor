@@ -4,7 +4,7 @@ import { cleanPastedFragment } from './typography'
 import { Editor, Element, Node, Range, Text, Transforms } from 'slate'
 import { HistoryEditor } from 'slate-history'
 import type { Descendant } from 'slate'
-import { clearBlockSelection, deleteAtBlockBoundary, deleteImageRowAtCaret, deleteWholeBlockSelection, indentBlockSelection, isBlockSelectionRange, isWholeBlockSelected, navigateBlockBoundary, restoreBlockSelectionOnUndo, selectedImageFragment } from './selection'
+import { clearBlockSelection, deleteAtBlockBoundary, deleteImageRowAtCaret, deleteWholeBlockSelection, hasMultipleImagesSelected, indentBlockSelection, isBlockSelectionRange, isWholeBlockSelected, navigateBlockBoundary, restoreBlockSelectionOnUndo, selectedImageFragment } from './selection'
 import { indentCodeSelection } from '../wysimark/code-block-plugin/methods/indent-selection'
 import { indentQuoteContents } from './quote-indent'
 import { boundaryBlockIndex, deleteRangeEndingAtBoundary, insertBreakAtBoundary, materializeTextBoundary, normalizeStructuredBoundary, outdentEmptyParagraph, selectStructuredBoundary } from './boundary'
@@ -18,6 +18,7 @@ import type { HeadingDefaults } from './heading-defaults'
 import { copiedTextContent, pasteTextContent } from './paste-style'
 import { activeImageRow, imageRowAtBoundary, imagesForRow, insertImageRow, preserveImageRowSizesOnRemoval, splitImageRowAtCaret } from './image-row'
 import { normalizeNode as normalizeImageRow } from '../wysimark/image-plugin/normalize-node'
+import { isRowImage } from '../wysimark/image-plugin/row-model'
 type Types={Name:'block-structure';Editor:{}}
 export const BlockStructurePlugin=createPlugin<Types>(editor=>{
  restoreBlockSelectionOnUndo(editor)
@@ -81,12 +82,16 @@ export const BlockStructurePlugin=createPlugin<Types>(editor=>{
  editor.insertFragment=(fragment,options)=>{
   const insert=()=>insertFragment(pasteTextContent(editor,uniquePastedBlockIds(editor,cleanPastedFragment(fragment as Descendant[]))),options)
   if(fragment.length&&!options?.at&&deleteMixedTableSelection(editor,()=>editor.insertFragment(fragment,options)))return
+  if(!fragment.length||options?.at)return insert()
   const row=activeImageRow(editor)
   const boundary=boundaryBlockIndex(editor)??row?.index
-  if(!fragment.length||boundary===undefined || options?.at)return insert()
-  const target=row?{index:row.index,slot:Math.ceil(row.child/2)}:imageRowAtBoundary(editor,boundary)
+  const index=editor.selection?.anchor.path[0]
+  const singleImage=index!==undefined&&isRowImage(editor.children[index])&&!hasMultipleImagesSelected(editor) ? index : undefined
+  const imageIndex=boundary??singleImage
+  const target=row?{index:row.index,slot:Math.ceil(row.child/2)}:imageIndex===undefined?undefined:imageRowAtBoundary(editor,imageIndex)
   const images=target&&imagesForRow(fragment as Descendant[])
   if(target&&images&&insertImageRow(editor,target,images))return
+  if(boundary===undefined)return insert()
   Editor.withoutNormalizing(editor,()=>{
    if(row)selectStructuredBoundary(editor,row.index)
    materializeTextBoundary(editor);insert()

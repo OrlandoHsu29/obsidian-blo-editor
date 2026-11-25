@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.16 — 2026-11-25
+
+### 中文
+
+- 修复含空引用的笔记打开后只显示空白页的问题。
+- 双击嵌入画板进入 Excalidraw 全屏编辑。画布缩放留白后淡入，按 Esc 保存并返回原笔记。
+- 改进行内代码和列表标记附近的拖选。表格内起拖时选区留在原表格内，从正文拖进表格仍会选中整表。
+- 多行粘贴继承空段落或空列表项的缩进。选中单张图片时，新粘贴的图片排在右侧。
+- 拖动有序列表项后更新连续编号。Ctrl+Backspace 按词删除连续中文。
+- 空行间公式失焦后保留组件和提示。移除蓝色插入条和「更多工具」菜单右侧的多余空位。
+
+### English
+
+- Fix a blank editor when opening notes containing empty blockquotes.
+- Double-click an embedded drawing to open Excalidraw fullscreen. The canvas fades in after fitting with margins, and Esc saves and returns to the note.
+- Improve drag selection near inline code and list markers. Drags that start in a table stay inside it, while drags from body text still select the entire table.
+- Multiline paste inherits indentation from an empty paragraph or list item. An image pasted over a selected standalone image is placed to its right.
+- Update sequential numbering after reordering list items. Ctrl+Backspace deletes Chinese text by word.
+- Keep the placeholder for empty display formulas after editing. Remove the blue insertion bar and excess space in the More Tools menu.
+
+
 ## 0.2.15 — 2026-11-22
 
 ### 中文

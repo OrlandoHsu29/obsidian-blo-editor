@@ -414,7 +414,7 @@
 .wysimark-editor [data-wysimark-code-lines] > div { line-height: 1.5em !important; }
 /* Editor navigation spacers never expand when selected. */
 .wysimark-editor p.--collapsible.--empty { height: 0; min-height: 0; margin: 0 !important; padding: 0 !important; font-size: inherit !important; line-height: 0 !important; transition: none; }
-.wysimark-editor p.--collapsible.--empty:last-child { height: 1.65em; line-height: 1.65 !important; }
+.wysimark-editor p.--collapsible.--empty.--selected:not([data-block-boundary]) { height: 1.65em; line-height: 1.65 !important; }
 /* A real Slate navigation paragraph owns the caret beside a structured block. */
 .wysimark-editor [data-wysimark-block]:is([data-block-type="table"],[data-block-type="code-block"]) { padding-right: 18px; }
 .wysimark-editor [data-wysimark-block] > [data-wysimark-code-block],

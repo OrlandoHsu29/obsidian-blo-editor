@@ -19,19 +19,11 @@ export const $Paragraph = styled("p")`
     margin: -0.4em 0;
     padding: 0.1em 0; /* this is kind of eye-balling it */
     border-radius: 1em;
-    &:hover {
-      background: rgba(0, 127, 255, 0.1);
-      cursor: pointer;
-    }
   }
   &.--collapsible&.--empty&.--selected {
     font-size: 1em;
     padding: 0;
     margin: 0;
-    &:hover {
-      background: none;
-      cursor: default;
-    }
     border-radius: 8px;
   }
 `

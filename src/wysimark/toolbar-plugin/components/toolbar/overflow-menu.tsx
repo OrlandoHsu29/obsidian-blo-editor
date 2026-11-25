@@ -26,7 +26,7 @@ export function ToolbarOverflowMenu({ dest, items, close }: { dest: HTMLElement;
   while (content[content.length - 1] === 'divider') content.pop()
   return <>
     <CloseMask close={close} isInside={target => dest.contains(target) || !!child.current?.contains(target)} />
-    <$Menu ref={panel} style={{ ...style, ...toolbarStyle }} className="blo-toolbar-overflow-menu" role="menu" data-overlay-placement="below">
+    <$Menu ref={panel} style={{ ...style, ...toolbarStyle, minWidth: 0 }} className="blo-toolbar-overflow-menu" role="menu" data-overlay-placement="below">
       {content.map((item, index) => item === 'divider'
         ? <$ToolbarDividerContainer key={index} className="blo-toolbar-overflow-divider" aria-hidden="true"><$ToolbarDivider /></$ToolbarDividerContainer>
         : <ToolbarButton key={item.title} item={item} inOverflow menuAnchorRef={panel} submenuRef={child} closeOverflow={close} />)}

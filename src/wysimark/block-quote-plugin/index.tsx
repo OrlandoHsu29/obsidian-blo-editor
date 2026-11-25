@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react"
 import type { CSSProperties } from "react"
 import { selectionHasHeading } from '../../blocks/heading-policy'
-import { Descendant, Editor, Element, Node, Transforms } from "slate"
+import { Descendant, Editor, Element, Node, Text, Transforms } from "slate"
 import { ReactEditor, useSlateStatic } from "slate-react"
 import { useEditorFocused } from "../entry/use-editor-focused"
 import { isDomElement } from "../../dom-guards"
@@ -255,6 +255,18 @@ export const BlockQuotePlugin = createPlugin<BlockQuotePluginCustomTypes>(
     return {
       name: "block-quote",
       editor: {
+        normalizeNode: ([node, path]) => {
+          if (!Element.isElement(node) || node.type !== "block-quote") return false
+          if (!node.children.length) {
+            Transforms.insertNodes(editor, { type: "paragraph", children: [{ text: "" }] }, { at: [...path, 0] })
+            return true
+          }
+          // Slate's fallback for an empty element can leave a bare text leaf.
+          const leaf = node.children.findIndex(Text.isText)
+          if (leaf < 0) return false
+          Transforms.wrapNodes(editor, { type: "paragraph", children: [] }, { at: [...path, leaf] })
+          return true
+        },
         deleteBackward: () => deleteQuotePrefix(editor),
       },
       editableProps: {

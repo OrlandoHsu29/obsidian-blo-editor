@@ -54,10 +54,11 @@ export function parseBlockquote(
   content: Blockquote,
   options: InternalLinkOptions = {}
 ): Element[] {
+  const children = splitCalloutMarker(parseContents(content.children, options))
   return [
     {
       type: "block-quote",
-      children: splitCalloutMarker(parseContents(content.children, options)),
+      children: children.length ? children : [{ type: "paragraph", children: [{ text: "" }] }],
     },
   ]
 }

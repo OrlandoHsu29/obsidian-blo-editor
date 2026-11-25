@@ -36,6 +36,19 @@ const p=(text='',depth=0)=>({type:'paragraph',__blockDepth:depth,children:[{text
 function fixture(nodes){const e=withHistory(createEditor());e.wysimark={readOnly:false};withBlocks(e,{});e.children=nodes;Editor.normalize(e,{force:true});e.history.undos=[];Transforms.select(e,Editor.end(e,[0]));return e}
 function tab(e){let prevented=false;const handled=e.sink.plugins[0].editableProps.onKeyDown({key:'Tab',nativeEvent:{},preventDefault(){prevented=true},stopPropagation(){}});assert(handled&&prevented)}
 
+test('empty quotations can be opened and serialized alongside Blo block metadata',()=>{
+ const source='<!-- wysimark-block:v1 %7B%22depth%22%3A0%7D -->\n\n>\n\n<!-- wysimark-block:v1 %7B%22depth%22%3A0%7D -->\n\nFollowing\n';
+ const e=fixture(parse(source));
+ assert.equal(e.children[0].children[0].type,'paragraph');
+ assert.equal(serialize(e.children),source);
+});
+
+test('normalization repairs a quote left with a bare text leaf',()=>{
+ const e=fixture([{type:'block-quote',children:[{text:''}]},p('Following')]);
+ assert.deepEqual(e.children[0].children,[{type:'paragraph',children:[{text:''}]}]);
+ assert.match(serialize(e.children),/^>/m);
+});
+
 test('pasted LaTeX retains display and inline formulas alongside prose and lists',()=>{
  const latex=String.raw`f_{WS}=\text{每秒帧数}=\text{每秒采样点数}=f_s`;
  for(const [fromHtml,separator] of [[false,'\n'],[true,'  \n'],[true,'\n\n']]){

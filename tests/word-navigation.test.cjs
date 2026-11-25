@@ -55,3 +55,21 @@ test('formula inputs keep native shortcuts and custom editor bindings take prior
  assert.equal(handleScopedHotkey(f.e,f.event({target:{closest:()=>({})}})),false);assert.equal(commands,0);assert.equal(f.calls.length,0);
  assert.equal(handleScopedHotkey(f.e,f.event()),true);assert.equal(commands,1);assert.equal(f.calls.length,0);
 });
+test('Ctrl+Backspace removes only the preceding Chromium word and can be undone',()=>{
+ const f=fixture();
+ assert(handleScopedHotkey(f.e,f.event({key:'Backspace'})));
+ assert.deepEqual(f.calls,[['extend','backward','word']]);
+ assert.deepEqual(f.e.children[0].children,[{text:'测试中文',bold:true}]);
+ assert.deepEqual(f.e.selection,{anchor:point(4),focus:point(4)});
+ assert.equal(f.e.history.undos.length,1);
+ f.e.undo();assert.deepEqual(f.e.children[0].children,[{text:'测试中文分词',bold:true}]);
+});
+test('word deletion preserves the usual Backspace behavior at a paragraph boundary',()=>{
+ const f=fixture();
+ f.e.children.push({type:'paragraph',children:[{text:'下一段'}]});
+ Transforms.select(f.e,point(0,[1,0]));
+ f.targets.push(point(4));
+ assert(handleScopedHotkey(f.e,f.event({key:'Backspace'})));
+ assert.equal(f.e.children.length,1);
+ assert.equal(Editor.string(f.e,[0]),'测试中文分词下一段');
+});

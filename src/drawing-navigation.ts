@@ -1,15 +1,35 @@
 import { App, Component, Notice, Plugin, TFile, ItemView, WorkspaceLeaf, setIcon, addIcon, removeIcon } from 'obsidian'
+import type { Hotkey } from 'obsidian'
 import { ui } from './wysimark/utils/translations'
 import { DrawingSaveAsModal, DRAWING_SAVE_AS_ICON, DRAWING_SAVE_AS_SVG, DrawingReference, copyDrawingReference } from './drawing-save-as'
+import { matchesHotkey } from './editor-hotkeys'
 
-type DrawingView = ItemView & { file?: TFile; forceSave?: () => Promise<void> }
+type DrawingCanvas = {
+  getAppState(): { width: number; height: number; isLoading?: boolean; scrollX: number; scrollY: number; zoom: { value: number } }
+  getSceneElements(): readonly unknown[]
+  zoomToFit?: (elements: readonly unknown[], maxZoom: number | undefined, padding: number) => void
+}
+type DrawingView = ItemView & {
+  file?: TFile
+  forceSave?: () => Promise<void>
+  excalidrawAPI?: DrawingCanvas
+  plugin?: { settings?: { zoomToFitMaxLevel?: number } }
+  gotoFullscreen?: () => void
+  exitFullscreen?: () => void
+  isFullscreen?: () => boolean
+}
 type ReturnSession = {
   leaf: WorkspaceLeaf; view: DrawingView; file: TFile
   source: WorkspaceLeaf; sourceFile: TFile; sourceType: string; sourceState: Record<string, unknown>
   bar: HTMLElement; button: HTMLButtonElement; returning: boolean; dispose: () => void
+  requestFullscreen: (pane: Element | null) => void
   reference?: DrawingReference
 }
 const navigations = new WeakMap<App, DrawingNavigation>()
+const fullscreenCommand = 'obsidian-excalidraw-plugin:fullscreen'
+const fullscreenPending = 'blo-drawing-fullscreen-pending'
+const fullscreenMask = 'blo-drawing-fullscreen-mask'
+const fullscreenSettleMs = 150
 
 class DrawingNavigation extends Component {
   private sessions = new Map<WorkspaceLeaf, ReturnSession>()
@@ -38,24 +58,36 @@ class DrawingNavigation extends Component {
       }
     }
   }
-  async open(file: TFile, source: WorkspaceLeaf, sourceFile: TFile, reference?: DrawingReference): Promise<void> {
+  async open(file: TFile, source: WorkspaceLeaf, sourceFile: TFile, reference?: DrawingReference, fullscreen = false): Promise<void> {
     this.refresh()
     const previous = Array.from(this.sessions.values()).find(session => session.file === file && session.source === source && session.sourceFile === sourceFile)
-    if (previous) {
-      previous.reference?.path.unref(); previous.reference = copyDrawingReference(reference)
-      await this.app.workspace.revealLeaf(previous.leaf)
-      this.app.workspace.setActiveLeaf(previous.leaf, { focus: true })
-      return
-    }
     const sourceType = source.view.getViewType(), sourceState = source.view.getState()
     // Own a dedicated tab; returning must never close an independently opened drawing.
-    this.app.workspace.setActiveLeaf(source, { focus: false })
-    const leaf = this.app.workspace.getLeaf('tab')
-    await leaf.setViewState({ type: 'excalidraw', state: { file: file.path }, active: true })
-    await this.app.workspace.revealLeaf(leaf)
-    if (this.disposed) return
-    const view = leaf.view as DrawingView
-    if (view.getViewType() !== 'excalidraw' || view.file !== file) return
+    if (!previous) this.app.workspace.setActiveLeaf(source, { focus: false })
+    const leaf = previous?.leaf ?? this.app.workspace.getLeaf('tab')
+    const pending = fullscreen ? leaf.view.containerEl.closest('.workspace-leaf') : null
+    pending?.classList.add(fullscreenMask, fullscreenPending)
+    let scheduled = false
+    try {
+      if (!previous) await leaf.setViewState({ type: 'excalidraw', state: { file: file.path }, active: true })
+      await this.app.workspace.revealLeaf(leaf)
+      if (this.disposed) return
+      const view = leaf.view as DrawingView
+      if (view.getViewType() !== 'excalidraw' || view.file !== file) return
+      const session = previous ?? this.attach(leaf, view, file, source, sourceFile, sourceType, sourceState)
+      session.reference?.path.unref()
+      session.reference = copyDrawingReference(reference)
+      this.app.workspace.setActiveLeaf(leaf, { focus: true })
+      if (fullscreen) {
+        session.requestFullscreen(pending)
+        scheduled = true
+      }
+    } finally {
+      if (!scheduled) pending?.classList.remove(fullscreenMask, fullscreenPending)
+    }
+  }
+  private attach(leaf: WorkspaceLeaf, view: DrawingView, file: TFile, source: WorkspaceLeaf, sourceFile: TFile,
+    sourceType: string, sourceState: Record<string, unknown>): ReturnSession {
     const bar = view.contentEl.ownerDocument.createElement('div')
     bar.className = 'blo-drawing-return-bar'
     const button = bar.createEl('button', { attr: { type: 'button', 'aria-label': ui('返回笔记') } })
@@ -78,14 +110,108 @@ class DrawingNavigation extends Component {
       view.contentEl.addClass('blo-drawing-return-layout')
       if (!view.contentEl.contains(bar)) view.contentEl.prepend(bar)
     })
-    const session: ReturnSession = { leaf, view, file, source, sourceFile, sourceType, sourceState, bar, button, returning: false, reference: copyDrawingReference(reference),
-      dispose: () => { session.reference?.path.unref(); observer.disconnect(); actionObserver.disconnect(); button.removeEventListener('click', click); saveAs.remove(); bar.remove(); view.contentEl.removeClass('blo-drawing-return-layout') } }
+    const win = view.contentEl.ownerDocument.defaultView
+    const drawingPane = view.containerEl.closest('.workspace-leaf')
+    let fullscreenFrame = 0
+    let pendingPane: Element | null = null
+    const finishFullscreen = () => {
+      win?.cancelAnimationFrame(fullscreenFrame)
+      pendingPane?.classList.remove(fullscreenPending)
+      pendingPane = null
+    }
+    const isCurrentDrawing = () => !this.disposed && leaf.view === view && view.file === file && this.app.workspace.activeLeaf === leaf
+    const requestFullscreen = (pane: Element | null) => {
+      finishFullscreen()
+      pendingPane = pane
+      if (!win || !view.gotoFullscreen || view.isFullscreen?.()) { finishFullscreen(); return }
+      pendingPane?.classList.add(fullscreenPending)
+      const deadline = win.performance.now() + 5000
+      const waitForFrame = (callback: () => void) => {
+        if (win.performance.now() < deadline) fullscreenFrame = win.requestAnimationFrame(callback)
+        else finishFullscreen()
+      }
+      const fullscreenError = (error: unknown) => {
+        finishFullscreen()
+        console.warn('Blo Editor: could not prepare drawing fullscreen', error)
+      }
+      let previousViewport: ReturnType<DrawingCanvas['getAppState']> | undefined
+      let settledSince = 0
+      const fitWhenReady = () => {
+        if (!isCurrentDrawing() || !view.isFullscreen?.()) { finishFullscreen(); return }
+        const canvas = view.excalidrawAPI
+        if (!canvas?.zoomToFit) { finishFullscreen(); return }
+        try {
+          const viewport = canvas.getAppState()
+          const { width, height, isLoading } = viewport
+          const bounds = view.contentEl.getBoundingClientRect()
+          // Wait for the canvas to measure the expanded pane before fitting the scene.
+          if (isLoading || !width || !height || Math.abs(width - bounds.width) > 4 || Math.abs(height - bounds.height) > 4) {
+            previousViewport = undefined
+            waitForFrame(fitWhenReady)
+            return
+          }
+          const elements = canvas.getSceneElements()
+          if (!elements.length) { finishFullscreen(); return }
+          const now = win.performance.now()
+          // Excalidraw can refit after its deferred text and container measurements.
+          if (previousViewport?.width !== width || previousViewport.height !== height ||
+              previousViewport.zoom.value !== viewport.zoom.value || previousViewport.scrollX !== viewport.scrollX ||
+              previousViewport.scrollY !== viewport.scrollY) {
+            previousViewport = viewport
+            settledSince = now
+          }
+          if (now - settledSince < fullscreenSettleMs && now < deadline) {
+            waitForFrame(fitWhenReady)
+            return
+          }
+          // Excalidraw's padding fraction is split across opposite edges.
+          const padding = Math.min(.45, Math.max(.24, 176 / Math.min(width, height)))
+          canvas.zoomToFit(elements, view.plugin?.settings?.zoomToFitMaxLevel, padding)
+          // The zoom updates React state. Leave a frame for the canvas to repaint before revealing it.
+          fullscreenFrame = win.requestAnimationFrame(() => {
+            fullscreenFrame = win.requestAnimationFrame(finishFullscreen)
+          })
+        } catch (error) { fullscreenError(error) }
+      }
+      const enterWhenReady = () => {
+        if (!isCurrentDrawing() || view.isFullscreen?.()) { finishFullscreen(); return }
+        if (view.excalidrawAPI) {
+          try {
+            view.gotoFullscreen?.()
+            fullscreenFrame = win.requestAnimationFrame(fitWhenReady)
+          }
+          catch (error) { fullscreenError(error) }
+        } else {
+          // The view and its DOM can exist before Excalidraw initializes the canvas API.
+          waitForFrame(enterWhenReady)
+        }
+      }
+      enterWhenReady()
+    }
+    const keydown = (event: KeyboardEvent) => {
+      if (event.isComposing || this.app.workspace.activeLeaf !== leaf || !view.isFullscreen?.()) return
+      if ((event.target as HTMLElement | null)?.closest?.('.modal-container')) return
+      const manager = (this.app as App & { hotkeyManager?: {
+        getHotkeys(id: string): Hotkey[] | undefined
+        getDefaultHotkeys(id: string): Hotkey[] | undefined
+      } }).hotkeyManager
+      const escape = event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+      const hotkeys = manager?.getHotkeys(fullscreenCommand) ?? manager?.getDefaultHotkeys(fullscreenCommand)
+      if (!escape && !hotkeys?.some(key => matchesHotkey(event, key))) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      click()
+    }
+    const session: ReturnSession = { leaf, view, file, source, sourceFile, sourceType, sourceState, bar, button, returning: false,
+      requestFullscreen,
+      dispose: () => { session.reference?.path.unref(); finishFullscreen(); drawingPane?.classList.remove(fullscreenMask); win?.removeEventListener('keydown', keydown, true); observer.disconnect(); actionObserver.disconnect(); button.removeEventListener('click', click); saveAs.remove(); bar.remove(); view.contentEl.removeClass('blo-drawing-return-layout') } }
     button.addEventListener('click', click)
+    win?.addEventListener('keydown', keydown, true)
     view.contentEl.addClass('blo-drawing-return-layout')
     view.contentEl.prepend(bar)
     observer.observe(view.contentEl, { childList: true })
     this.sessions.set(leaf, session)
-    this.app.workspace.setActiveLeaf(leaf, { focus: true })
+    return session
   }
   private async returnToSource(session: ReturnSession): Promise<void> {
     if (session.returning || this.disposed) return
@@ -95,6 +221,7 @@ class DrawingNavigation extends Component {
       await session.view.forceSave()
       if (this.disposed) return
       if (this.app.vault.getAbstractFileByPath(session.sourceFile.path) !== session.sourceFile) throw new Error('Source note no longer exists')
+      if (this.app.workspace.activeLeaf === session.leaf && session.view.isFullscreen?.()) session.view.exitFullscreen?.()
       let source = session.source
       const candidates = this.app.workspace.getLeavesOfType(session.sourceType)
       if (!candidates.includes(source) || source.getViewState().state?.file !== session.sourceFile.path) {
@@ -123,9 +250,9 @@ export function installDrawingNavigation(plugin: Plugin): void {
   plugin.addChild(navigation)
 }
 
-export async function openEmbeddedDrawing(app: App, file: TFile, source: WorkspaceLeaf, sourceFile: TFile, reference?: DrawingReference): Promise<boolean> {
+export async function openEmbeddedDrawing(app: App, file: TFile, source: WorkspaceLeaf, sourceFile: TFile, reference?: DrawingReference, fullscreen = false): Promise<boolean> {
   const navigation = navigations.get(app)
   if (!navigation) return false
-  await navigation.open(file, source, sourceFile, reference)
+  await navigation.open(file, source, sourceFile, reference, fullscreen)
   return true
 }

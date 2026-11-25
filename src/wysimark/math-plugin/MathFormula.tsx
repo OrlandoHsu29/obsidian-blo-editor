@@ -23,6 +23,7 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
   const [failed, setFailed] = useState(false)
   const [source, setSource] = useState(element.latex)
   const display = element.type === "math-block"
+  const empty = !element.latex.trim()
   // Text marks live on the formula's own leaf; the editing input stays plain.
   const leaf = element.type === "math-inline" ? element.children.find(node => Text.isText(node)) : undefined
   const marks = editing ? undefined : leaf
@@ -51,7 +52,7 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     let cancelled = false
     target.replaceChildren()
     setFailed(false)
-    if (!element.latex.trim()) { target.textContent = "LaTeX"; return }
+    if (!element.latex.trim()) { target.textContent = display ? ui('LaTeX 公式') : "LaTeX"; return }
     void loadFormulaRenderer().then(async () => {
       if (cancelled) return
       target.replaceChildren(renderFormula(element.latex, display))
@@ -107,17 +108,18 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
   }, [decorated, display, element.latex])
 
   const finish = (moveCaret = false) => {
-    const path = ReactEditor.findPath(editor, element)
     editMath(editor)
-    if (!element.latex.trim()) Transforms.removeNodes(editor, { at: path })
-    else if (moveCaret) {
-      const after = Editor.after(editor, path)
+    if (!display && empty) {
+      Transforms.removeNodes(editor, { at: ReactEditor.findPath(editor, element) })
+    } else if (moveCaret) {
+      const after = Editor.after(editor, ReactEditor.findPath(editor, element))
       if (after) Transforms.select(editor, after)
     }
     if (moveCaret) ReactEditor.focus(editor)
   }
   const sourceProps = {
     value: source,
+    placeholder: display ? undefined : 'LaTeX',
     'aria-labelledby': sourceLabel,
     spellCheck: false,
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -139,7 +141,8 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
       if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) {
         event.preventDefault()
         if (event.key.toLowerCase() === 'y' || event.shiftKey) editor.redo(); else editor.undo()
-      } else if ((event.key === 'Backspace' && !event.currentTarget.value.trim()) || event.key === 'Escape' || event.key === 'Tab' || event.key === 'Enter' && (!display || !event.shiftKey)) {
+      } else if ((!display && event.key === 'Backspace' && !event.currentTarget.value.trim()) ||
+        event.key === 'Escape' || event.key === 'Tab' || event.key === 'Enter' && (!display || !event.shiftKey)) {
         event.preventDefault(); finish(true)
       }
     },
@@ -185,8 +188,9 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
       {editing && <span id={sourceLabel} hidden>{ui('LaTeX 公式源码')}</span>}
       {editing ? display
         ? <textarea {...sourceProps} ref={node => { input.current = node }} rows={3} style={{ minHeight: editingHeight || undefined }} />
-        : <input {...sourceProps} ref={node => { input.current = node }} type="text" style={{ width: `${Math.min(48, Math.max(8, element.latex.length + 2))}ch` }} />
-        : <span ref={preview} className="blo-math-preview" />}
+        : <input {...sourceProps} ref={node => { input.current = node }} type="text"
+            style={source ? { width: `${Math.min(48, Math.max(8, source.length + 2))}ch` } : undefined} />
+        : <span ref={preview} className={clsx("blo-math-preview", { "blo-math-placeholder": display && empty })} />}
     </span>
     {children}
   </Wrapper>

@@ -2,6 +2,7 @@ import { Editor, Element, Node, Range, Text } from 'slate'
 import type { Descendant } from 'slate'
 import { blockDepth, isEditorSpacer, isListBlock, resolveOrderedNumbers, rootCache } from '../../blocks/model'
 import { cleanInlineStyle } from '../../blocks/typography'
+import { isWikiEmbedUrl, wikiEmbedSpecFromUrl, wikiLinkTarget } from '../convert/obsidian-links'
 import { serializeMath } from "../math-plugin/serialize"
 import { formulaMarks } from "../math-plugin/formula-marks"
 import type { FormulaMarks } from "../math-plugin/formula-marks"
@@ -22,12 +23,32 @@ function wrapMarks(document: Document, leaf: Text, result: globalThis.Node): glo
   return result
 }
 
+function defaultImageLabel(name: string): string {
+  const lang = typeof document !== 'undefined' ? document.documentElement?.lang || '' : ''
+  const zh = /^zh/i.test(lang)
+  if (!name) return zh ? '[图片]' : '[Image]'
+  return zh ? `[图片: ${name}]` : `[Image: ${name}]`
+}
+
 /** Plain text for targets without rich text: no Markdown tokens, no block metadata. */
-export function clipboardPlainText(fragment: Descendant[], labels = new Map<Node, string>()): string {
+export function clipboardPlainText(fragment: Descendant[], labels = new Map<Node, string>(), formatImageLabel: (name: string) => string = defaultImageLabel): string {
+  const imageLabel = (node: Element): string => {
+    const alt = String((node as Element & { alt?: string }).alt ?? '').trim()
+    const url = String((node as Element & { url?: string }).url ?? '')
+    let name = alt
+    if (name.includes('/')) name = name.split('/').pop() ?? name
+    if (!name && url && !url.startsWith('data:')) {
+      const target = isWikiEmbedUrl(url) ? wikiLinkTarget(wikiEmbedSpecFromUrl(url)) : url
+      name = target.split('#')[0].split('/').pop() ?? ''
+      try { name = decodeURIComponent(name) } catch { /* Keep the literal filename. */ }
+    }
+    name = name.replace(/^[0-9a-f]{20}-/i, '')
+    return formatImageLabel(name)
+  }
   const inlineText = (nodes: Descendant[]): string => nodes.map(node => {
     if (Text.isText(node)) return node.text
     if (node.type === 'math-inline' || node.type === 'math-block') return node.latex
-    if (node.type === 'image-inline') return node.alt || ''
+    if (node.type === 'image-inline') return imageLabel(node)
     if (node.type === 'image-row-caret') return ''
     return inlineText(node.children)
   }).join('')
@@ -46,7 +67,7 @@ export function clipboardPlainText(fragment: Descendant[], labels = new Map<Node
       else if (node.type === 'html-block') lines.push(node.html)
       else if (node.type === 'link-definition') lines.push(node.markdown)
       else if (node.type === 'block-quote') lines.push(...blocks(node.children))
-      else if (node.type === 'image-block') { if (node.alt) lines.push(node.alt) }
+      else if (node.type === 'image-block') lines.push(imageLabel(node))
       else if (node.type === 'horizontal-rule') continue
       else lines.push(inlineText(node.children))
     }
@@ -196,9 +217,12 @@ export function installRichClipboard(editor: Editor): void {
   const { setFragmentData } = editor
   editor.setFragmentData = (data, origin) => {
     const result = setFragmentData(data, origin)
-    const encoded = data.getData('application/x-slate-fragment')
-    if (!encoded || !editor.selection) return result
-    const fragment = JSON.parse(decodeURIComponent(window.atob(encoded))) as Descendant[]
+    const rawEncoded = data.getData('application/x-slate-fragment')
+    if (!rawEncoded || !editor.selection) return result
+    const rawFragment = JSON.parse(decodeURIComponent(window.atob(rawEncoded))) as Descendant[]
+    const fragment = editor.wysimark.annotateCopiedAttachments?.(rawFragment) ?? rawFragment
+    const encoded = fragment === rawFragment ? rawEncoded : window.btoa(encodeURIComponent(JSON.stringify(fragment)))
+    if (encoded !== rawEncoded) data.setData('application/x-slate-fragment', encoded)
     const [start] = Range.edges(editor.selection), cache = rootCache(editor), labels = new Map<Node, string>()
     fragment.forEach((node, index) => {
       const label = cache.numberLabels.get(editor.children[start.path[0] + index])
@@ -206,7 +230,7 @@ export function installRichClipboard(editor: Editor): void {
     })
     data.setData('text/html', clipboardFragmentHtml(fragment, encoded, labels, editor.wysimark.resolveImageUrl))
     // Plain-text targets get the visible text; Markdown structure stays in the HTML.
-    data.setData('text/plain', clipboardPlainText(fragment, labels))
+    data.setData('text/plain', clipboardPlainText(fragment, labels, editor.wysimark.formatImageLabel))
     prepareImageClipboard(editor, fragment, encoded)
     return result
   }

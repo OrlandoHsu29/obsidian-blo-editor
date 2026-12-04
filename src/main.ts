@@ -14,7 +14,9 @@ import { ReactEditor } from 'slate-react';
 import { canOpenSlashMenu } from './slash-menu';
 import { applyTextColor, toggleCurrentTextColor } from './wysimark/marks-plugin/methods/text-color';
 import { isDrawingFile, openDrawing } from './drawings';
+import { disposeAttachmentCleanup, startAttachmentCleanup } from './attachment-cleanup';
 import { disposeNativeNavigationBridge, installNativeNavigationBridge, takeNativeNavigation } from './native-navigation';
+import { configureAttachmentTrashStore } from './attachment-trash-store';
 import { installDrawingNavigation } from './drawing-navigation';
 import { mountPresentationOverlay } from './presentation/navigation';
 import { NoteExportModal } from './note-export/modal';
@@ -94,10 +96,16 @@ export default class BloEditorPlugin extends Plugin {
     },true);
     const savedSettings = await this.loadData();
     this.settings = Object.assign(this.settings, savedSettings);
+    // Attachment location is owned by Obsidian; do not silently mutate Obsidian's
+    // global vault config on startup, just drop the legacy plugin-local field.
+    delete (this.settings as EditorSettings & { attachmentFolder?: string }).attachmentFolder;
+    configureAttachmentTrashStore(this.app, this.manifest.dir);
+    this.app.workspace.onLayoutReady(() => {
+      if (!this.disposed) startAttachmentCleanup(this.app, () => this.settings);
+    });
     this.settings.showListGuides = this.settings.showListGuides !== false;
     delete (this.settings as EditorSettings & { autoLinkTitle?: boolean }).autoLinkTitle;
-    // Do not broaden an old per-type deletion opt-in to every embedded medium.
-    if (typeof savedSettings?.deleteEmbeddedAttachments !== 'boolean') this.settings.deleteEmbeddedAttachments = false;
+    delete (this.settings as any).deleteEmbeddedAttachments;
     delete (this.settings as any).deleteImageAttachments;
     delete (this.settings as any).deleteDrawingAttachments;
     if (!Array.isArray(this.settings.integrationOptOut)) this.settings.integrationOptOut = [];
@@ -499,6 +507,7 @@ export default class BloEditorPlugin extends Plugin {
 
   onunload(): void {
     this.disposed = true;
+    disposeAttachmentCleanup(this.app);
     this.memoSetup?.close();
     this.memoSetup = null;
     for (const observer of this.memoWindows.values()) observer.disconnect();

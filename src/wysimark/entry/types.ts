@@ -34,6 +34,12 @@ export type WysimarkEditor = {
     memoPanel?: boolean
     integrationPreferences?: IntegrationPreferences
     resolveImageUrl?: (url: string) => string
+    /** Annotate copied Slate fragments with exact vault paths for cross-note paste. */
+    annotateCopiedAttachments?: (fragment: Descendant[]) => Descendant[]
+    /** Rebase pasted attachment URLs from the source note to this editor's note. */
+    rebasePastedAttachments?: (fragment: Descendant[]) => Descendant[]
+    /** Format an image placeholder label for plain-text clipboard targets. */
+    formatImageLabel?: (name: string) => string
     copyImageFragment?: (fragment: Descendant[], encoded: string, current: () => boolean) => Promise<void>
     save?: () => Promise<void>
     copyBlockLink?: (element: Element) => Promise<void>

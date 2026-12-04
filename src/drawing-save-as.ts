@@ -1,5 +1,5 @@
 import { App, Modal, Notice, Setting, TFile } from 'obsidian'
-import { attachmentPath, normalizeAttachmentFolder } from './attachments'
+import { normalizeAttachmentFolder, uniqueAttachmentPath } from './attachments'
 import { ui } from './wysimark/utils/translations'
 import { Editor, Element, Node, PathRef, Transforms } from 'slate'
 import { HistoryEditor } from 'slate-history'
@@ -74,7 +74,7 @@ export class DrawingSaveAsModal extends Modal {
             const view = leaf.view as typeof leaf.view & { file?: TFile; forceSave?: () => Promise<void> }
             if (view.file === this.file) await view.forceSave?.()
           }
-          const path = await attachmentPath(this.app, folder, filename)
+          const path = await uniqueAttachmentPath(this.app, folder, filename)
           const copy = await this.app.vault.copy(this.file, path)
           if (replaceReference) {
             if (this.canReplace()) {

@@ -942,7 +942,9 @@
 .wysimark-image-toolbar > span > span.--selected { color:var(--text-accent); background:var(--background-modifier-hover); }
 .wysimark-image-toolbar > span > span.--disabled { color:var(--text-faint); background:transparent; cursor:default; }
 .wysimark-image-toolbar svg { position:static; top:auto; display:block; width:17px; height:17px; }
-.blo-settings .blo-settings-centered-control .setting-item-control { align-self:center; }
+.blo-settings .blo-settings-centered-control { align-items:center; }
+.blo-settings .blo-settings-centered-control .setting-item-info { flex:1 1 auto; min-width:0; }
+.blo-settings .blo-settings-centered-control .setting-item-control { align-self:center; flex:0 0 auto; }
 .blo-settings .blo-ai-skill-setting {
   align-items: center;
   flex-wrap: wrap;
@@ -1078,3 +1080,5 @@
 .blo-link-preview .blo-table-frame::before,.blo-link-preview .blo-table-frame::after { top:0; bottom:9px; width:12px; transition:none; }
 .blo-link-preview .blo-table-frame::before { background:linear-gradient(to right,var(--background-primary),transparent); }
 .blo-link-preview .blo-table-frame::after { background:linear-gradient(to left,var(--background-primary),transparent); }
+
+.blo-attachment-warning { margin-top: 6px; color: var(--text-warning, var(--text-muted)); font-size: var(--font-ui-smaller); line-height: 1.45; white-space: normal; }

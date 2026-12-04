@@ -24,9 +24,10 @@ import { isMemoPanelDocument, popoutDocument } from './memo-panel';
 import { DrawingEmbed, drawingViewType, insertDrawing, isDrawingFile } from './drawings';
 import { VideoEmbed, VIDEO_FILE_PATTERN } from './VideoEmbed';
 import { PdfEmbed } from './PdfEmbed';
-import { attachmentPath, isAttachmentPath } from './attachments';
+import { isNativeAttachmentPath, nativeAttachmentPath, targetAttachmentPath } from './attachments';
 import type { EditorSettings } from './settings';
-import { watchAttachments } from './attachment-cleanup';
+import { notifyAttachmentNoteClosed, notifyAttachmentNoteSaved, watchAttachments } from './attachment-cleanup';
+import { annotateCopiedAttachments, rebasePastedAttachmentFragment } from './attachment-repair';
 import { handleMediaTransfer, handleVaultMediaTransfer } from './media-paste';
 import { normalizeVaultLinkInput, resolveVaultReference, vaultMediaUrl, vaultTransferReferences } from './vault-media';
 import { watchRemoteImages } from './remote-images';
@@ -314,7 +315,7 @@ function KnowledgeSpaceEditorComponent({
   editor.wysimark.getReferencedMedia = url => {
     const target = isWikiEmbedUrl(url) ? wikiLinkTarget(wikiEmbedSpecFromUrl(url)) : url;
     const reference = resolveVaultReference(plugin.app, file.path, target);
-    if (!reference || isAttachmentPath(reference.file.path, plugin.settings.attachmentFolder)) return;
+    if (!reference || isNativeAttachmentPath(plugin.app, reference.file.path, file.path)) return;
     return { target: reference.file.path, name: reference.file.name, path: reference.file.path };
   };
   editor.wysimark.isDrawingEmbed = (url: string) => {
@@ -339,6 +340,11 @@ function KnowledgeSpaceEditorComponent({
     const image = plugin.app.metadataCache.getFirstLinkpathDest(decoded, file.path);
     return image instanceof TFile ? plugin.app.vault.getResourcePath(image) : url;
   };
+  editor.wysimark.annotateCopiedAttachments = fragment =>
+    annotateCopiedAttachments(plugin.app, fragment, file.path);
+  editor.wysimark.rebasePastedAttachments = fragment =>
+    rebasePastedAttachmentFragment(plugin.app, fragment, file.path);
+  editor.wysimark.formatImageLabel = name => name ? ui('[图片: {name}]', { name }) : ui('[图片]');
   React.useEffect(() => connectEditor(editor), [connectEditor, editor]);
   React.useEffect(() => () => resetPointerSelection(editor), [editor]);
   // Keep the controlled Markdown value current when the view rerenders.
@@ -550,8 +556,7 @@ export class BloView extends FileView {
     editor.wysimark.insertDrawing = async () => {
       if (!this.plugin.settings.enableDrawings) { new Notice(ui('请先在设置中启用画板')); return; }
       const file = this.currentFile;
-      if (file) await insertDrawing(this.app, file, editor, () => this.editor === editor && this.currentFile === file,
-        (this.plugin as Plugin & { settings: EditorSettings }).settings.attachmentFolder);
+      if (file) await insertDrawing(this.app, file, editor, () => this.editor === editor && this.currentFile === file);
     };
     editor.wysimark.getTextColor = () => (this.plugin as any).settings.defaultTextColor;
     editor.wysimark.getHighlightColor = () => this.plugin.settings.defaultHighlightColor;
@@ -568,8 +573,7 @@ export class BloView extends FileView {
     const source = this.currentFile;
     editor.wysimark.isCurrentDocument = () => this.editor === editor && this.currentFile === source && !this.readOnly;
     const stopRemoteImages = source ? watchRemoteImages(this.app, source.path, editor, () => {
-      const folder = this.plugin.settings.attachmentFolder;
-      return file => this.saveAttachmentFile(file, source.path, folder);
+      return file => this.saveAttachmentFile(file, source.path);
     }, () => this.editor === editor && this.currentFile === source && !this.readOnly && this.app.workspace.activeLeaf === this.leaf) : () => {};
     return () => {
       stopRemoteImages();
@@ -755,6 +759,7 @@ export class BloView extends FileView {
   }
 
   async onClose() {
+    const source = this.currentFile;
     await this.presentation?.exit();
     this.presentationScrollCleanup?.(); this.presentationScrollCleanup = null;
     if (this.blockNavigationTimer !== null) window.clearTimeout(this.blockNavigationTimer);
@@ -790,12 +795,16 @@ export class BloView extends FileView {
     }
 
     await super.onClose();
+    this.currentFile = null;
+    if (source) notifyAttachmentNoteClosed(this.app, source.path);
   }
 
   async onLoadFile(file: TFile) { await this.loadContent(file); }
   async onUnloadFile(_file: TFile) {
     await this.presentation?.exit(); this.presentationScrollCleanup?.(); this.presentationScrollCleanup = null;
+    const source = this.currentFile;
     await this.saveFile(); this.currentFile = null; this.renderEditor();
+    if (source) notifyAttachmentNoteClosed(this.app, source.path);
   }
   /** Glimmer Memo asks the hosted view to flush before it hides or closes the popout. */
   async save(): Promise<void> { await this.saveFile(); }
@@ -1191,6 +1200,7 @@ export class BloView extends FileView {
       const file = this.currentFile, content = this.fileContent, base = this.savedContent, children = this.editor?.children;
       try {
         await this.app.vault.process(file, disk => validateWrite(base, disk, content));
+        notifyAttachmentNoteSaved(this.app);
       } catch (error) {
         if (error instanceof NoteSyncConflict) await this.saveConflictCopy(file, content);
         throw error;
@@ -1273,24 +1283,25 @@ export class BloView extends FileView {
    * @returns The URL to use for displaying the image in the editor
    */
   handleImageSave: OnImageSaveHandler = (file: File) =>
-    this.saveAttachmentFile(file, this.currentFile?.path, this.plugin.settings.attachmentFolder);
+    this.saveAttachmentFile(file, this.currentFile?.path);
 
-  private saveAttachmentFile = async (file: File, sourcePath: string | undefined, folder: string): Promise<string> => {
+  private saveAttachmentFile = async (file: File, sourcePath?: string): Promise<string> => {
     const arrayBuffer = await file.arrayBuffer();
     const digest = await crypto.subtle.digest('SHA-256', arrayBuffer);
     const hash = Array.from(new Uint8Array(digest)).map(v => v.toString(16).padStart(2, '0')).join('');
-    const normalizedPath = await attachmentPath(this.app, folder, hash.slice(0, 20) + '-' + file.name);
-
-    // Convert File to ArrayBuffer
-
-    // Check if file already exists
+    const source = sourcePath ?? this.currentFile?.path ?? '';
+    const cleanName = file.name.replace(/[\\/]+/g, '_') || 'attachment';
+    const name = hash.slice(0, 20) + '-' + cleanName;
+    // O(1) content-addressed deduplication scoped strictly to the target attachment folder.
+    const expectedPath = targetAttachmentPath(this.app, name, source);
+    const existing = this.app.vault.getAbstractFileByPath(expectedPath);
     let savedFile: TFile;
-    const existingFile = this.app.vault.getAbstractFileByPath(normalizedPath);
-    if (existingFile instanceof TFile) {
-      throw new Error('Attachment path already exists; original image preserved.');
+    if (existing instanceof TFile) {
+      savedFile = existing;
     } else {
-      // Create new file
-      savedFile = await this.app.vault.createBinary(normalizedPath, arrayBuffer);
+      const normalizedPath = await nativeAttachmentPath(this.app, name, source);
+      const created = this.app.vault.getAbstractFileByPath(normalizedPath);
+      savedFile = created instanceof TFile ? created : await this.app.vault.createBinary(normalizedPath, arrayBuffer);
     }
 
     // Return the Obsidian resource URL for displaying in the editor

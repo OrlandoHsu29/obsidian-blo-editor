@@ -385,11 +385,12 @@ export function installTableCellClipboard(editor: Editor): void {
       }
     }
     if (!selected) return setFragmentData(data, origin)
-    const fragment = selectedFragment(selected)
-    const encoded = window.btoa(encodeURIComponent(JSON.stringify([fragment])))
+    const rawFragment = selectedFragment(selected)
+    const annotated = editor.wysimark.annotateCopiedAttachments?.([rawFragment]) ?? [rawFragment]
+    const encoded = window.btoa(encodeURIComponent(JSON.stringify(annotated)))
     data.setData('application/x-slate-fragment', encoded)
-    data.setData('text/html', clipboardFragmentHtml([fragment], encoded, undefined, editor.wysimark.resolveImageUrl))
-    data.setData('text/plain', fragment.children.map(row => row.children.map(cell => Node.string(cell)).join('\t')).join('\n'))
-    prepareImageClipboard(editor, [fragment], encoded)
+    data.setData('text/html', clipboardFragmentHtml(annotated, encoded, undefined, editor.wysimark.resolveImageUrl))
+    data.setData('text/plain', rawFragment.children.map(row => row.children.map(cell => Node.string(cell)).join('\t')).join('\n'))
+    prepareImageClipboard(editor, annotated, encoded)
   }
 }

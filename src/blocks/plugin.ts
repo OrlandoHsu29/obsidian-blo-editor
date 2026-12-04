@@ -86,7 +86,8 @@ export const BlockStructurePlugin=createPlugin<Types>(editor=>{
   } else write()
  }
  editor.insertFragment=(fragment,options)=>{
-  const insert=()=>insertFragment(pasteTextContent(editor,uniquePastedBlockIds(editor,cleanPastedFragment(fragment as Descendant[]))),options)
+  const rebased=editor.wysimark.rebasePastedAttachments?.(fragment as Descendant[]) ?? fragment
+  const insert=()=>insertFragment(pasteTextContent(editor,uniquePastedBlockIds(editor,cleanPastedFragment(rebased as Descendant[]))),options)
   if(fragment.length&&!options?.at&&deleteMixedTableSelection(editor,()=>editor.insertFragment(fragment,options)))return
   if(!fragment.length||options?.at)return insert()
   const row=activeImageRow(editor)
@@ -95,7 +96,7 @@ export const BlockStructurePlugin=createPlugin<Types>(editor=>{
   const singleImage=index!==undefined&&isRowImage(editor.children[index])&&!hasMultipleImagesSelected(editor) ? index : undefined
   const imageIndex=boundary??singleImage
   const target=row?{index:row.index,slot:Math.ceil(row.child/2)}:imageIndex===undefined?undefined:imageRowAtBoundary(editor,imageIndex)
-  const images=target&&imagesForRow(fragment as Descendant[])
+  const images=target&&imagesForRow(rebased as Descendant[])
   if(target&&images&&insertImageRow(editor,target,images))return
   if(boundary===undefined)return insert()
   Editor.withoutNormalizing(editor,()=>{

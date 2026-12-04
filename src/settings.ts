@@ -4,7 +4,7 @@ import type BloEditorPlugin from './main'
 import { ui } from './wysimark/utils/translations'
 import { DEFAULT_TEXT_COLOR } from './wysimark/marks-plugin/methods/text-color'
 import { DEFAULT_HIGHLIGHT_COLOR } from './wysimark/marks-plugin/methods/highlight-color'
-import { DEFAULT_ATTACHMENT_FOLDER, normalizeAttachmentFolder } from './attachments'
+import { applyRecommendedAttachmentSettings, attachmentSettingsMatch, nativeAttachmentSettings } from './attachments'
 import { memoPanelStatus } from './memo-panel'
 import { AiSkillPromptModal, copyAiSkillPrompt } from './ai-skill-modal'
 
@@ -14,8 +14,8 @@ export type EditorSettings = {
   defaultHighlightColor: string
   richEditingFolder: string
   restrictExistingBloTabs: boolean
-  attachmentFolder: string
-  deleteEmbeddedAttachments: boolean
+  /** Recommended: managed attachment dedup & deferred cleanup; native: follow Obsidian only. */
+  attachmentMode: 'recommended' | 'native'
   enableImageViewer: boolean
   enableDrawings: boolean
   enableMemoPanel: boolean
@@ -33,8 +33,7 @@ export const DEFAULT_SETTINGS: EditorSettings = {
   defaultHighlightColor: DEFAULT_HIGHLIGHT_COLOR,
   richEditingFolder: '',
   restrictExistingBloTabs: false,
-  attachmentFolder: DEFAULT_ATTACHMENT_FOLDER,
-  deleteEmbeddedAttachments: false,
+  attachmentMode: 'recommended',
   enableImageViewer: false,
   enableDrawings: false,
   enableMemoPanel: false,
@@ -186,29 +185,40 @@ export class BloSettingsTab extends PluginSettingTab {
           await plugin.saveData(plugin.settings)
           await plugin.enforceEditingScope()
         }))
+    const nativeState = nativeAttachmentSettings(plugin.app)
+    const settingsMatch = attachmentSettingsMatch(plugin.app)
+    const recommended = plugin.settings.attachmentMode !== 'native'
+    const trashLabel = nativeState.trash === 'system' ? ui('系统回收站')
+      : nativeState.trash === 'obsidian' ? ui('Obsidian 回收站')
+        : nativeState.trash === 'none' ? ui('永久删除') : nativeState.trash
     new Setting(attachmentGroup)
-      .setName(ui('附件保存路径'))
-      .setDesc(ui('粘贴或导入的媒体和新画板保存于此，相对于知识库根目录；留空保存到根目录。'))
-      .addText(text => text
-        .setPlaceholder(DEFAULT_ATTACHMENT_FOLDER)
-        .setValue(plugin.settings.attachmentFolder)
+      .setClass('blo-settings-centered-control')
+      .setName(ui('附件管理模式'))
+      .setDesc(ui('自动管理会为图片、音视频、PDF 和画板自动去重，并延迟清理 Obsidian 附件目录内无任何引用的孤儿附件（笔记打开期间永不删盘，关闭后保留 10 分钟剪切保护窗口，到期后按 Obsidian 删除设置移入回收站）。Obsidian 原生模式不自动清理。'))
+      .addDropdown(dropdown => dropdown
+        .addOption('recommended', ui('自动管理'))
+        .addOption('native', ui('Obsidian 原生'))
+        .setValue(plugin.settings.attachmentMode)
         .onChange(async value => {
-          try {
-            const folder = normalizeAttachmentFolder(value)
-            text.inputEl.setCustomValidity('')
-            plugin.settings.attachmentFolder = folder
-            await plugin.saveData(plugin.settings)
-          } catch {
-            text.inputEl.setCustomValidity(ui('请填写知识库内的相对路径'))
-            text.inputEl.reportValidity()
-          }
-        }))
-      new Setting(attachmentGroup)
-        .setName(ui('删除内嵌文件时删除附件'))
-        .setDesc(ui('包含图片、音视频、PDF 和画板。仅将附件目录及子目录内、无其他引用的文件移入回收站，可撤销；其他目录保留源文件。路径留空时仅限库根目录文件。'))
-        .addToggle(toggle => toggle.setValue(plugin.settings.deleteEmbeddedAttachments).onChange(async value => {
-          plugin.settings.deleteEmbeddedAttachments = value
+          plugin.settings.attachmentMode = value === 'native' ? 'native' : 'recommended'
           await plugin.saveData(plugin.settings)
+          this.display()
         }))
+    const status = new Setting(attachmentGroup)
+      .setClass('blo-settings-centered-control')
+      .setName(ui('当前 Obsidian 设置'))
+      .setDesc(ui('附件位置：{folder}；删除文件：{trash}。', { folder: nativeState.folder || '/', trash: trashLabel }))
+    if (recommended && !settingsMatch) {
+      status.descEl.createDiv({ cls: 'blo-attachment-warning',
+        text: ui('建议将 Obsidian 附件位置设为独立文件夹（如“附件”），删除方式设为“系统回收站”，以便误删后可从系统回收站找回。') })
+      status.addButton(button => button.setButtonText(ui('应用推荐设置')).onClick(() => {
+        applyRecommendedAttachmentSettings(plugin.app)
+        plugin.settings.attachmentMode = 'recommended'
+        void plugin.saveData(plugin.settings).then(() => this.display())
+      }))
+    } else if (!recommended) {
+      status.descEl.createDiv({ cls: 'blo-attachment-warning',
+        text: ui('已选择原生模式：插件不会自动清理未引用附件。') })
+    }
   }
 }

@@ -1,6 +1,26 @@
-import { Editor, Element, Path, Range, Text } from 'slate'
+import { Editor, Element, Location, Path, Range, Text } from 'slate'
 import type { Descendant } from 'slate'
 import { blockDepth, canIndentBlock, isEditorSpacer, isListBlock } from './model'
+import { isOrdinaryQuote } from './quote-indent'
+
+function unwrapOrdinaryQuotes(nodes: Descendant[]): Descendant[] {
+  const result: Descendant[] = []
+  for (const node of nodes) {
+    if (isOrdinaryQuote(node)) {
+      const base = node.__quoteIndent ?? 0
+      for (const child of unwrapOrdinaryQuotes(node.children as Descendant[])) {
+        if (base && Element.isElement(child) && !isEditorSpacer(child)) {
+          result.push({ ...child, __quoteIndent: Math.min(32, base + (child.__quoteIndent ?? 0)) } as Descendant)
+        } else {
+          result.push(child)
+        }
+      }
+    } else {
+      result.push(node)
+    }
+  }
+  return result
+}
 
 function styledTextBlock(node: Descendant): node is Element {
   return Element.isElement(node) && (node.type === 'heading' || isListBlock(node) || node.type === 'paragraph' && !!node.__subtitle)
@@ -23,9 +43,15 @@ export function emptyPasteTarget(editor: Editor) {
 }
 
 /** Ordinary prose supplies content, rather than replacing the destination style. */
-export function pasteTextContent(editor: Editor, fragment: Descendant[]): Descendant[] {
+export function pasteTextContent(editor: Editor, input: Descendant[], at?: Location): Descendant[] {
+  const location = at ?? editor.selection
+  if (!location) return input
+  // Pasting quoted content inside an existing ordinary quote keeps one quote
+  // level instead of creating nested block-quotes.
+  const inQuote = !!Editor.above(editor, { at: location, match: isOrdinaryQuote })
+  const fragment = inQuote ? unwrapOrdinaryQuotes(input) : input
   const first = fragment[0], selection = editor.selection
-  if (!selection) return fragment
+  if (!selection || at) return fragment
   const target = emptyPasteTarget(editor)?.[0]
   if (target && !target.__subtitle && !isEditorSpacer(target) && canIndentBlock(target)) {
     const list = isListBlock(target)

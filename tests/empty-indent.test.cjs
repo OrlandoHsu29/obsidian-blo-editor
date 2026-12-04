@@ -212,6 +212,37 @@ test('Backspace at the start of any line inside an ordinary quote strips the quo
  assert.deepEqual(e.children,before);
 });
 
+test('pasting quoted content inside an ordinary quote keeps a single quote level without nesting',()=>{
+ // 1. Slate fragment paste (e.g. copying bullet items from another quote into a quote with an image + empty line).
+ const e=fixture([{type:'block-quote',children:[{type:'image-block',url:'diagram.png',children:[{text:''}]},p('')]}]);
+ Transforms.select(e,Editor.start(e,[0,1]));
+ e.insertFragment([{type:'block-quote',children:[
+  {type:'unordered-list-item',depth:0,children:[{text:'负反馈'}]},
+  {type:'unordered-list-item',depth:0,children:[{text:'正反馈'}]},
+ ]}]);
+ const quote=e.children[0];
+ assert.equal(quote.type,'block-quote');
+ assert.equal(quote.children.some(n=>n.type==='block-quote'),false,'no nested block-quote created');
+ assert.deepEqual(quote.children.map(n=>n.type),['image-block','unordered-list-item','unordered-list-item']);
+ assert.deepEqual(quote.children.slice(1).map(Node.string),['负反馈','正反馈']);
+
+ // 2. Markdown paste of quoted lines (even multi-level `> >`) into an existing quote stays single-level.
+ const md=fixture([{type:'block-quote',children:[p('intro'),p('')]}]);
+ Transforms.select(md,Editor.start(md,[0,1]));
+ createPasteMarkdownMethods(md).pasteMarkdown('> - first\n> - second');
+ assert.equal(md.children[0].type,'block-quote');
+ assert.equal(md.children[0].children.some(n=>n.type==='block-quote'),false);
+ assert.deepEqual(md.children[0].children.map(Node.string),['intro','first','second']);
+
+ // 3. Pasting into an indented blank line inside a quote inherits that line's __quoteIndent without nesting.
+ const ind=fixture([{type:'block-quote',children:[p('top'),{type:'paragraph',__quoteIndent:1,children:[{text:''}]}]}]);
+ Transforms.select(ind,Editor.start(ind,[0,1]));
+ ind.insertFragment([{type:'block-quote',children:[p('nested-text')]}]);
+ assert.equal(ind.children[0].children.some(n=>n.type==='block-quote'),false);
+ assert.equal(ind.children[0].children[1].__quoteIndent,1);
+ assert.equal(Node.string(ind.children[0].children[1]),'nested-text');
+});
+
 test('Backspace removes an empty quoted list marker without moving the quote bar or the previous item',()=>{
  for(const blockChildren of [false,true]) {
   const e=fixture([{type:'block-quote',children:[

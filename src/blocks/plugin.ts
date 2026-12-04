@@ -87,7 +87,7 @@ export const BlockStructurePlugin=createPlugin<Types>(editor=>{
  }
  editor.insertFragment=(fragment,options)=>{
   const rebased=editor.wysimark.rebasePastedAttachments?.(fragment as Descendant[]) ?? fragment
-  const insert=()=>insertFragment(pasteTextContent(editor,uniquePastedBlockIds(editor,cleanPastedFragment(rebased as Descendant[]))),options)
+  const insert=()=>insertFragment(pasteTextContent(editor,uniquePastedBlockIds(editor,cleanPastedFragment(rebased as Descendant[])),options?.at),options)
   if(fragment.length&&!options?.at&&deleteMixedTableSelection(editor,()=>editor.insertFragment(fragment,options)))return
   if(!fragment.length||options?.at)return insert()
   const row=activeImageRow(editor)

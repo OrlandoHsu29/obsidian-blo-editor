@@ -14,6 +14,7 @@ import { ReactEditor } from 'slate-react';
 import { canOpenSlashMenu } from './slash-menu';
 import { applyTextColor, toggleCurrentTextColor } from './wysimark/marks-plugin/methods/text-color';
 import { isDrawingFile, openDrawing } from './drawings';
+import { disposeNativeNavigationBridge, installNativeNavigationBridge, takeNativeNavigation } from './native-navigation';
 import { installDrawingNavigation } from './drawing-navigation';
 import { mountPresentationOverlay } from './presentation/navigation';
 import { NoteExportModal } from './note-export/modal';
@@ -56,6 +57,8 @@ export default class BloEditorPlugin extends Plugin {
   private bloFormatCache = new WeakMap<TFile, { mtime: number; size: number; result: Promise<boolean> }>();
   async onload(): Promise<void> {
     await super.onload();
+    installNativeNavigationBridge();
+    this.register(() => disposeNativeNavigationBridge());
     this.register(()=>this.styleCache.cache.sheet.flush());
     installOutlineFilter(this,file=>{
       const active=this.app.workspace.getActiveViewOfType(BloView);
@@ -482,7 +485,8 @@ export default class BloEditorPlugin extends Plugin {
       }
       if (this.disposed || memoPanel !== this.isMemoPanelLeaf(leaf, file) || memoPanel && (!this.settings.enableMemoPanel || !memoPanelEnabled(this.app)) ||
         (!this.settings.preferRichEditing && !memoPanel) || (this.settings.restrictExistingBloTabs && outsideScope) || this.nativeLeaves.has(leaf) || isDrawingFile(this.app, file) || !(leaf.view instanceof MarkdownView) || leaf.view.file?.path !== file.path) return;
-      await leaf.setViewState({ type: VIEW_TYPE_BLO, state: { file: file.path, mode }, active: leaf === this.app.workspace.activeLeaf });
+      const navigation = takeNativeNavigation(leaf, file.path);
+      await leaf.setViewState({ type: VIEW_TYPE_BLO, state: { file: file.path, mode }, active: leaf === this.app.workspace.activeLeaf }, navigation);
     } catch (error) {
       this.bloFormatCache.delete(file);
       console.error('Blo Editor: could not restore rich editor', error);

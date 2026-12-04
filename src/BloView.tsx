@@ -18,6 +18,7 @@ import { selectDocumentEndFromPointer } from './blocks/document-end-pointer';
 import { insertDocumentStartParagraph } from './blocks/document-start';
 import { rootCache } from './blocks/model';
 import { FindBar } from './search/FindBar';
+import { locateSearchMatch } from './search/source-navigation';
 import { DocumentTitle } from './DocumentTitle';
 import { isMemoPanelDocument, popoutDocument } from './memo-panel';
 import { DrawingEmbed, drawingViewType, insertDrawing, isDrawingFile } from './drawings';
@@ -53,6 +54,8 @@ const noteSync = new NoteSync();
 // Frontmatter regex: matches YAML frontmatter at the start of the file
 const FRONTMATTER_REGEX = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 const IMAGE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'jpeg', 'jpg', 'png', 'svg', 'webp']);
+/** CSS Custom Highlight name used by the brief search-result flash. */
+const SEARCH_BLOCK_FLASH = 'blo-search-block-flash';
 
 /**
  * Extract frontmatter from markdown content
@@ -468,6 +471,9 @@ export class BloView extends FileView {
   currentFile: TFile | null = null;
   private editorFile: TFile | null = null;
   private blockNavigationTimer: number | null = null;
+  private searchFlashTimer: number | null = null;
+  private searchFlashBlock: HTMLElement | null = null;
+  private searchCloseRef: { off: () => void } | null = null;
   private openingFile: TFile | null = null;
   private stateReady = false;
   fileContent: string = '';
@@ -753,6 +759,7 @@ export class BloView extends FileView {
     this.presentationScrollCleanup?.(); this.presentationScrollCleanup = null;
     if (this.blockNavigationTimer !== null) window.clearTimeout(this.blockNavigationTimer);
     this.blockNavigationTimer = null;
+    this.clearSearchFlash();
     if (this.viewRedirect !== null) {
       window.clearTimeout(this.viewRedirect);
       this.viewRedirect = null;
@@ -865,10 +872,19 @@ export class BloView extends FileView {
   }
   /** Leave element fullscreen before navigating to a tab outside this note. */
   async exitPresentation(): Promise<void> { await this.presentation?.exit(); }
-  setEphemeralState(state: { subpath?: string; line?: number }) {
+  setEphemeralState(state: { subpath?: string; line?: number; match?: { content?: unknown; matches?: unknown } }) {
     if (this.blockNavigationTimer !== null) window.clearTimeout(this.blockNavigationTimer);
     this.blockNavigationTimer = null;
+    this.clearSearchFlash();
+    // The view is about to hand this file to the native editor; its own eState
+    // must not be applied to the note that is currently displayed here.
+    if (this.viewRedirect != null) return;
     super.setEphemeralState(state);
+    // Obsidian's sidebar search opens the note with the matched file snapshot
+    // and character ranges; native views scroll to and flash that exact text.
+    if (state.match && this.navigateToSearchMatch(state.match)) {
+      return;
+    }
     if (!state.subpath?.startsWith('#')) {
       if (typeof state.line === 'number') this.navigateToHeading('', state.line);
       return;
@@ -879,6 +895,93 @@ export class BloView extends FileView {
     }
     const heading = decodeURIComponent(state.subpath.slice(1)).trim();
     this.navigateToHeading(heading, state.line);
+  }
+  private navigateToSearchMatch(match: { content?: unknown; matches?: unknown }): boolean {
+    const content = typeof match.content === 'string' ? match.content : '';
+    const matches = Array.isArray(match.matches) ? match.matches : [];
+    const hit = matches.find((range): range is [number, number] => Array.isArray(range) && range.length >= 2 &&
+      Number.isInteger(range[0]) && Number.isInteger(range[1]) && range[0] >= 0 && range[1] > range[0] && range[1] <= content.length);
+    if (!content || !hit) return false;
+    const file = this.currentFile;
+    const reveal = (attempt = 0) => {
+      this.blockNavigationTimer = null;
+      const editor = this.editor;
+      if (!editor || !file || this.currentFile !== file || this.editorFile !== file) {
+        if (attempt < 50) this.blockNavigationTimer = window.setTimeout(() => reveal(attempt + 1), 20);
+        return;
+      }
+      const target = locateSearchMatch(editor, content, hit);
+      const node = target ? editor.children[target.blockIndex] : undefined;
+      if (target && SlateElement.isElement(node)) {
+        const blockElement = this.revealSearchBlock(editor, node, target.blockIndex);
+        const view = this.contentEl.ownerDocument.defaultView;
+        view?.requestAnimationFrame(() => {
+          if (this.editor !== editor) return;
+          if (target.range) this.findBar?.showMatch(target.range);
+          else blockElement?.scrollIntoView({ block: 'center', inline: 'nearest' });
+          if (target.range || blockElement) this.watchSearchClose();
+          this.flashSearchBlock(blockElement);
+        });
+      }
+    };
+    reveal();
+    return true;
+  }
+  /** Search flashes the containing block but must not use the block-selection style. */
+  private revealSearchBlock(editor: Editor, node: SlateElement, index: number): HTMLElement | null {
+    revealFoldedSelection(editor, Editor.range(editor, [index]));
+    try {
+      const element = ReactEditor.toDOMNode(editor, node) as HTMLElement;
+      return element.closest<HTMLElement>('.wysimark-block') ?? element;
+    } catch { return null }
+  }
+  private flashSearchBlock(blockElement?: HTMLElement | null) {
+    const view = this.contentEl.ownerDocument.defaultView;
+    if (!view || !blockElement) return;
+    if (this.searchFlashTimer !== null) view.clearTimeout(this.searchFlashTimer);
+    this.searchFlashBlock?.classList.remove(SEARCH_BLOCK_FLASH);
+    this.searchFlashBlock = blockElement;
+    blockElement.classList.add(SEARCH_BLOCK_FLASH);
+    this.searchFlashTimer = view.setTimeout(() => {
+      this.searchFlashTimer = null;
+      this.searchFlashBlock?.classList.remove(SEARCH_BLOCK_FLASH);
+      this.searchFlashBlock = null;
+    }, 1800);
+  }
+  private watchSearchClose() {
+    if (this.searchCloseRef) return;
+    const workspace = this.app.workspace;
+    const refs: Array<ReturnType<typeof workspace.on>> = [];
+    const clear = () => this.clearSearchFlash();
+    refs.push(workspace.on('layout-change', () => {
+      const visible = workspace.getLeavesOfType('search').some(leaf => {
+        const element = leaf.view?.containerEl;
+        return !!element?.isConnected && element.getClientRects().length > 0;
+      });
+      if (!visible) clear();
+    }));
+    refs.push(workspace.on('active-leaf-change', leaf => {
+      if (leaf !== this.leaf) clear();
+    }));
+    this.contentEl.addEventListener('pointerdown', clear, true);
+    this.contentEl.addEventListener('keydown', clear, true);
+    this.searchCloseRef = {
+      off: () => {
+        for (const ref of refs) workspace.offref(ref);
+        this.contentEl.removeEventListener('pointerdown', clear, true);
+        this.contentEl.removeEventListener('keydown', clear, true);
+      },
+    };
+  }
+  private clearSearchFlash() {
+    const view = this.contentEl.ownerDocument.defaultView;
+    if (this.searchFlashTimer !== null) (view ?? window).clearTimeout(this.searchFlashTimer);
+    this.searchFlashTimer = null;
+    this.searchFlashBlock?.classList.remove(SEARCH_BLOCK_FLASH);
+    this.searchFlashBlock = null;
+    this.findBar?.clearMatch();
+    this.searchCloseRef?.off();
+    this.searchCloseRef = null;
   }
   navigateToBlock(id: string) {
     if (this.blockNavigationTimer !== null) window.clearTimeout(this.blockNavigationTimer);

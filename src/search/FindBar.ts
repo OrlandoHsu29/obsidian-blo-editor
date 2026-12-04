@@ -19,7 +19,9 @@ export class FindBar {
   private index = 0
   private matchCase = false
   private frame = 0
+  private externalFrame = 0
   private name = `wysimark-find-${++nextId}`
+  private externalName = this.name + '-external'
   private style: HTMLStyleElement
   private resize: ResizeObserver
   private win: Window & typeof globalThis
@@ -53,7 +55,7 @@ export class FindBar {
     // popout (the quick memo panel) highlights its own text.
     const doc = host.ownerDocument
     this.win = doc.defaultView!
-    this.style=doc.head.createEl('style');this.style.textContent=`::highlight(${this.name}){background-color:var(--text-highlight-bg);color:inherit}::highlight(${this.name}-active){background-color:var(--interactive-accent);color:var(--text-on-accent)}`
+    this.style=doc.head.createEl('style');this.style.textContent=`::highlight(${this.name}){background-color:var(--text-highlight-bg);color:inherit}::highlight(${this.name}-active){background-color:var(--interactive-accent);color:var(--text-on-accent)}::highlight(${this.externalName}){background-color:var(--interactive-accent);color:var(--text-on-accent)}`
     this.resize=new this.win.ResizeObserver(()=>this.updateHeight());this.resize.observe(host)
   }
   private button(row:HTMLElement,title:string,icon:string,action:()=>void) {
@@ -103,6 +105,44 @@ export class FindBar {
     this.win.cancelAnimationFrame(this.frame);this.frame=0
     this.count.textContent=`${this.index+1} / ${this.results.length}`;this.highlight(true)
   }
+  /** Reuse the find highlight registry for a sidebar search result, handling
+   * folded ancestors and lazy-rendered chunks on long documents. */
+  showMatch(range: Range, prepared = false) {
+    const editor=this.getEditor();if(!editor)return
+    if(!prepared) {
+      const unfolded=revealFoldedSelection(editor,range)
+      try {
+        const root=ReactEditor.toDOMNode(editor,editor.children[range.focus.path[0]])
+        const skipped=root.closest<HTMLElement>('.ks-editor-chunk-leaf')?.dataset.bloChunkSkipped==='true'
+        if(unfolded||skipped) {
+          if(skipped)root.scrollIntoView({block:'center',inline:'nearest'})
+          this.win.cancelAnimationFrame(this.externalFrame)
+          this.externalFrame=this.win.requestAnimationFrame(()=>{this.externalFrame=0;this.showMatch(range,true)})
+          return
+        }
+      } catch {/* The editor may still be committing this block. */}
+    }
+    const view=this.win as any, highlights=view.CSS?.highlights, Highlight=view.Highlight
+    if(!highlights||!Highlight)return
+    try {
+      const active=ReactEditor.toDOMRange(editor,range)
+      highlights.set(this.externalName,new Highlight(active))
+      this.centerRange(active)
+    } catch { /* The editor may still be committing this block. */ }
+  }
+  clearMatch() {
+    this.win.cancelAnimationFrame(this.externalFrame);this.externalFrame=0
+    ;(this.win.CSS as any)?.highlights?.delete(this.externalName)
+  }
+  private centerRange(active:globalThis.Range) {
+    const scroller=this.host.querySelector<HTMLElement>('.wysimark-editor-container')||this.host
+    const rect=active.getBoundingClientRect(),bounds=scroller.getBoundingClientRect()
+    const panel=this.panel.hidden?0:this.panel.getBoundingClientRect().bottom
+    const toolbar=this.host.querySelector('[data-wysimark-toolbar]')?.getBoundingClientRect()
+    const top=Math.max(bounds.top+12,panel,toolbar?.bottom||0)+12
+    const center=(top+bounds.bottom-20)/2
+    scroller.scrollTop+=(rect.top+rect.height/2)-center
+  }
   private highlight(scroll=false, prepared=false) {
     const editor=this.getEditor();if(!editor||this.panel.hidden)return
     const result=this.results[this.index]
@@ -130,8 +170,8 @@ export class FindBar {
       highlights.set(this.name+'-active',new Highlight(...(active?[active]:[])))
     }
     if(scroll&&active) {
-      const scroller=this.host.querySelector<HTMLElement>('.wysimark-editor-container')||this.host;
-      const rect=active.getBoundingClientRect(),bounds=scroller.getBoundingClientRect(),toolbar=this.host.querySelector('[data-wysimark-toolbar]')?.getBoundingClientRect();
+      const scroller=this.host.querySelector<HTMLElement>('.wysimark-editor-container')||this.host
+      const rect=active.getBoundingClientRect(),bounds=scroller.getBoundingClientRect(),toolbar=this.host.querySelector('[data-wysimark-toolbar]')?.getBoundingClientRect()
       const top=Math.max(bounds.top+12,this.panel.getBoundingClientRect().bottom,toolbar?.bottom||0)+12
       if(rect.top<top)scroller.scrollTop-=top-rect.top
       else if(rect.bottom>bounds.bottom-20)scroller.scrollTop+=rect.bottom-bounds.bottom+20
@@ -144,5 +184,5 @@ export class FindBar {
     replaceMatches(editor,all?this.results:(current?[current]:[]),this.replacement.value);this.refresh(false)
   }
   close(focus=false){this.panel.hidden=true;this.host.style.removeProperty('--wysimark-find-height');this.win.cancelAnimationFrame(this.frame);this.frame=0;this.search=undefined;this.highlighted=undefined;this.results=[];const highlights=(this.win.CSS as any)?.highlights;highlights?.delete(this.name);highlights?.delete(this.name+'-active');const editor=this.getEditor();if(focus&&editor&&!this.readonlyMode())ReactEditor.focus(editor)}
-  destroy(){this.resize.disconnect();this.close();this.panel.remove();this.style.remove();this.host.style.removeProperty('--wysimark-toolbar-height')}
+  destroy(){this.resize.disconnect();this.clearMatch();this.close();this.panel.remove();this.style.remove();this.host.style.removeProperty('--wysimark-toolbar-height')}
 }

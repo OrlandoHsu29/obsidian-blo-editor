@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.17 — 2026-12-04
+
+### 中文
+
+- 重构附件管理为「自动管理」与「Obsidian 原生」两种模式，直接跟随 Obsidian 的附件存放位置与删除设置；自动管理模式支持目标目录内 SHA-256 精确去重，以及撤销安全的延迟回收（笔记打开期间永不删盘，关闭后保留 10 分钟剪切保护窗口，重启后接续清理无引用孤儿附件）。
+- 跨笔记复制或剪切图片时精准重算相对路径并取消待回收标记；单独复制图片时保留系统位图且不混入纯文本占位。
+- 重构引用块缩进与退格逻辑：引用内支持单行及父子子树缩进，引用竖线与块层级始终跟随最小缩进；紧贴竖线的行按 `Shift+Tab` 同步回退整个引用块；引用内任意行行首按 `Backspace` 先取消引用竖线并保留缩进。
+- 统一正文行首 `Backspace` 行为：无论通过拖动、Tab、回车切行还是取消列表/引用产生的缩进，有内容或空白段落都在行首按 `Backspace` 逐级回退缩进后再合并。
+- 支持侧边栏全文搜索跳转高亮与块闪烁，兼容长文档分块懒渲染、折叠块及跨格式匹配。
+- 允许小标题（H5）使用行内公式，禁止跨多个表格单元格插入公式；改进标题连续编号、拖动自动滚动、拖选覆盖撤销分批与文档末尾编辑留白。
+
+### English
+
+- Rework attachment management into **Auto-managed** and **Obsidian native** modes following Obsidian's own attachment folder and delete settings. Auto-managed deduplicates new files by SHA-256 within the target folder and defers orphan cleanup safely (never deleting while the note is open, with a 10-minute cut/paste grace window after closing and restart-safe recovery).
+- Rebase local attachment URLs accurately on cross-note copy/paste using exact vault paths; standalone image copies keep the OS bitmap without injecting plain-text placeholders.
+- Redesign blockquote indentation and Backspace: support per-line and subtree indentation with the quote bar and block depth always tracking the minimum indent; pressing `Shift+Tab` on a flush line outdents the whole quote synchronously; pressing `Backspace` at the start of any quoted line strips the quote bar first while preserving indentation.
+- Unify block-start `Backspace` outdenting for all indented paragraphs (empty or populated, whether dragged, tabbed, or split with Enter) after list markers and quote bars.
+- Highlight and locate Obsidian sidebar search results in Blo views with support for folded sections, lazy-rendered long-document chunks, and theme accent colors.
+- Allow inline math in H5 subtitles, guard against multi-cell table math insertion, and refine heading sequential numbering, drag auto-scroll, selection-replacement undo batches, and bottom editor breathing room.
+
+
 ## 0.2.16 — 2026-11-25
 
 ### 中文

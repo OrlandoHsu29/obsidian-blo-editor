@@ -7,8 +7,9 @@ loaded._compile(buildSync({stdin:{contents:`
  import {BlockStructurePlugin} from './src/blocks/plugin';
  import {ConvertElementPlugin} from './src/wysimark/convert-element-plugin';
  import {TablePlugin} from './src/wysimark/table-plugin';
+ import {beginTableCellEdit,handleTableCellKey,isTableCellEditing,selectTableCell,tableCellSelection} from './src/wysimark/table-plugin/cell-selection';
  import {MathPlugin,canInsertMath} from './src/wysimark/math-plugin';
- export {canInsertMath};
+ export {canInsertMath,beginTableCellEdit,handleTableCellKey,isTableCellEditing,selectTableCell,tableCellSelection};
  export const withPlugins=createWithSink([BlockStructurePlugin.fn,ConvertElementPlugin.fn,TablePlugin.fn,MathPlugin.fn]);
 `,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-react','slate-history','react','react-dom'],write:false}).outputFiles[0].text,'math-table.cjs');
 
@@ -64,4 +65,34 @@ test('a selection that leaks out of one cell is not treated as a cell formula',(
  Transforms.select(e,{anchor:{path:[0,0],offset:0},focus:Editor.end(e,[1,0,0])});
  assert.equal(loaded.exports.canInsertMath(e),false);
  assert.equal(e.math.insertInline(),false);
+});
+
+test('inline formula inside a table cell stays inactive until the cell enters edit mode',()=>{
+ const {beginTableCellEdit,handleTableCellKey,isTableCellEditing,selectTableCell,tableCellSelection}=loaded.exports;
+ const e=fixture();
+ const cellPath=[0,0,0];
+ Transforms.select(e,{anchor:Editor.start(e,cellPath),focus:Editor.end(e,cellPath)});
+ assert.equal(e.math.insertInline(),true);
+ const formulaEntry=[...Editor.nodes(e,{at:cellPath,match:n=>Element.isElement(n)&&n.type==='math-inline'})][0];
+ assert(formulaEntry);
+
+ // Cell selection mode: cell is selected, not editing -> formula must not show selection or open on click.
+ selectTableCell(e,cellPath);
+ assert.equal(isTableCellEditing(e,cellPath),false);
+ assert.equal(tableCellSelection(e)?.kind,'cell');
+
+ // Double-clicking / pressing Enter enters cell edit mode.
+ assert.equal(beginTableCellEdit(e,cellPath),true);
+ assert.equal(isTableCellEditing(e,cellPath),true);
+ assert.equal(tableCellSelection(e),undefined);
+
+ // Clicking the formula inside the edited cell selects the formula while remaining in cell-edit mode.
+ Transforms.select(e,formulaEntry[1]);
+ assert.equal(isTableCellEditing(e,cellPath),true);
+ assert.equal(tableCellSelection(e),undefined);
+
+ // Escape returns to cell selection mode.
+ assert.equal(handleTableCellKey(e,{key:'Escape'}),true);
+ assert.equal(isTableCellEditing(e,cellPath),false);
+ assert.equal(tableCellSelection(e)?.kind,'cell');
 });

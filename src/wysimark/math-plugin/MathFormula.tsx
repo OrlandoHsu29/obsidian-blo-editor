@@ -1,6 +1,6 @@
 import { finishRenderMath } from "obsidian"
 import { clsx } from "clsx"
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Editor, Element, Point, Text, Transforms } from "slate"
 import { HistoryEditor } from "slate-history"
 import { ReactEditor, useReadOnly, useSelected, useSlateStatic } from "slate-react"
@@ -11,9 +11,14 @@ import type { MathElement } from "./types"
 import { loadFormulaRenderer, renderFormula } from "./render-formula"
 import { inlineStyleProps } from "../../blocks/typography"
 import { startPointerSelection } from "../../blocks/pointer-selection"
+import { getTableAxisSelection, isTableCellEditing, subscribeTableAxisSelection, tableCellSelection } from "../table-plugin/cell-selection"
 
 export function MathFormula({ element, attributes, children }: Omit<RenderElementProps, "element"> & { element: MathElement }) {
   const editor = useSlateStatic(), readOnly = useReadOnly(), selected = useSelected()
+  const tableAxis = useSyncExternalStore(
+    useCallback(listener => subscribeTableAxisSelection(editor, listener), [editor]),
+    () => getTableAxisSelection(editor),
+  )
   const editingHeight = useMathEditing(editor, element)
   const editing = editingHeight !== undefined && !readOnly
   const sourceLabel = useId()
@@ -147,10 +152,23 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
       }
     },
   }
+  const enclosingTableCell = () => {
+    try {
+      const path = ReactEditor.findPath(editor, element)
+      return Editor.above(editor, { at: path, match: node => Element.isElement(node) && node.type === 'table-cell' })
+    } catch { return undefined }
+  }
+  // Inside a table cell that is only cell-selected (not in cell-edit mode),
+  // hide the formula's own selection outline so only the cell border highlights.
+  let inInactiveTableCell = false
+  if ((selected || tableAxis) && !editing && !readOnly) {
+    const cell = enclosingTableCell()
+    if (cell) inInactiveTableCell = !isTableCellEditing(editor, cell[1]) || !!tableCellSelection(editor)
+  }
   const Wrapper = display ? "div" : "span"
   return <Wrapper {...attributes} ref={setWrapper} style={{ ...styled, ...(markBackground ? { "--blo-math-highlight": markBackground } : undefined) } as React.CSSProperties} data-blo-math={display ? "block" : "inline"}
     className={clsx("blo-math", {
-      "is-selected": selected && !readOnly,
+      "is-selected": selected && !readOnly && !inInactiveTableCell,
       "is-editing": editing,
       "is-invalid": failed,
       "--bold": marks?.bold,
@@ -161,16 +179,19 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     })}>
     <span className="blo-math-surface" contentEditable={false} onDoubleClick={event => {
       if (readOnly || editing) return
+      const cell = enclosingTableCell()
+      if (cell && !isTableCellEditing(editor, cell[1])) return
       event.preventDefault(); event.stopPropagation(); editMath(editor, element)
     }} onMouseDown={event => {
       if (readOnly || editing) return
-      event.preventDefault(); event.stopPropagation()
       const path = ReactEditor.findPath(editor, element)
+      const cell = Editor.above(editor, { at: path, match: node => Element.isElement(node) && node.type === 'table-cell' })
+      if (cell && !isTableCellEditing(editor, cell[1])) return
+      event.preventDefault(); event.stopPropagation()
       ReactEditor.focus(editor)
       Transforms.select(editor, path)
       if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return
       // Tables own their drag gestures: a formula drag must stay in its cell.
-      const cell = Editor.above(editor, { match: node => Element.isElement(node) && node.type === 'table-cell' })
       let clampPoint: ((point: Point) => Point) | undefined
       if (cell) {
         const cellStart = Editor.start(editor, cell[1]), cellEnd = Editor.end(editor, cell[1])

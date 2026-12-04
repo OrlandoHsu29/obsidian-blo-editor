@@ -133,11 +133,18 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       origin = undefined; snapped = undefined; enteringEdit = false; selectingMultipleCells = false
       endEditingDrag()
       const target = event.target as HTMLElement
-      if (target.closest('[contenteditable="false"],button')) return
+      const inMath = !!target.closest('.blo-math-surface')
+      if (!inMath && target.closest('[contenteditable="false"],button')) return
       if (table.contains(target)) {
-        clearTableAxisSelection(editor)
         origin = cellAt(event)
         if (!origin) return
+        // Inside an already-edited cell, let inline formulas handle their own
+        // click, drag-selection and double-click editing gestures.
+        if (inMath && isTableCellEditing(editor, origin)) {
+          origin = undefined
+          return
+        }
+        clearTableAxisSelection(editor)
         if (isTableCellEditing(editor, origin) && event.detail < 2) {
           // Take over the drag: the browser's own selection would run past the
           // cell first and only be corrected later, which flickers.
@@ -156,10 +163,12 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
         }
         if (event.detail >= 2) {
           event.preventDefault()
+          if (inMath) event.stopPropagation()
           enteringEdit = beginTableCellEdit(editor,origin); ReactEditor.focus(editor)
           origin = undefined
         } else if (!isTableCellEditing(editor,origin)) {
           event.preventDefault()
+          if (inMath) event.stopPropagation()
           selectTableCell(editor,origin)
           snapped = Editor.range(editor,origin)
           ReactEditor.focus(editor)
@@ -168,7 +177,8 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
     }
     const click = (event: MouseEvent) => {
       const target=event.target as HTMLElement
-      if(target.closest('[contenteditable="false"],button'))return
+      const inMath = !!target.closest('.blo-math-surface')
+      if(!inMath && target.closest('[contenteditable="false"],button'))return
       const cell=cellAt(event)
       if(!cell)return
       if(enteringEdit) {
@@ -176,6 +186,13 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       } else if(tableCellSelection(editor)?.kind==='cell') {
         event.preventDefault();event.stopPropagation()
       }
+    }
+    // Entering cell-edit via a double-click on a formula must not also open
+    // the formula editor; a second double-click inside the edited cell does.
+    const dblclick = (event: MouseEvent) => {
+      if (!enteringEdit) return
+      event.preventDefault(); event.stopPropagation()
+      enteringEdit = false
     }
     // Chromium dispatches compositionstart on the editable root, not the td.
     const composition = () => { if(tableCellSelection(editor)?.table===element)prepareTableCellComposition(editor) }
@@ -267,6 +284,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss() }
     table.addEventListener('mousemove', hover)
     table.addEventListener('click',click,true)
+    table.addEventListener('dblclick', dblclick, true)
     doc.addEventListener('compositionstart',composition,true)
     doc.addEventListener('mousedown', down, true)
     doc.addEventListener('mousemove', move, true)
@@ -278,6 +296,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       win.clearTimeout(hoverTimer); win.clearTimeout(leaveTimer)
       table.removeEventListener('mousemove', hover)
       table.removeEventListener('click',click,true)
+      table.removeEventListener('dblclick', dblclick, true)
       doc.removeEventListener('compositionstart',composition,true)
       doc.removeEventListener('mousedown', down, true)
       doc.removeEventListener('mousemove', move, true)

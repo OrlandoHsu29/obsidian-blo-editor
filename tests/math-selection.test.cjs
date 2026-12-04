@@ -34,13 +34,24 @@ test('multiple selected formulas retain every source when combined',()=>{
 });
 
 const title=(level,children)=>({type:'heading',level,children});
-test('the math command and inline insertion cannot create formulas in headings or subtitles',()=>{
- for(const level of [1,2,3,4,5,6]){
+test('the math command and inline insertion cannot create formulas in main headings',()=>{
+ for(const level of [1,2,3,4,6]){
   const e=fixture();e.children=[title(level,[{text:'Title '}])];Transforms.select(e,Editor.end(e,[0]));
   assert.equal(loaded.exports.canInsertMath(e),false);assert.equal(e.math.insertInline(),false);
   Transforms.insertNodes(e,formula('x^2'),{at:[0,1]});
   assert.deepEqual(e.children,[title(level,[{text:'Title x^2'}])]);
  }
+});
+
+test('H5 subtitles allow the math command and inline formula nodes',()=>{
+ const e=fixture();e.children=[title(5,[{text:'Title '}])];Transforms.select(e,Editor.end(e,[0]));
+ assert.equal(loaded.exports.canInsertMath(e),true);
+ assert.equal(e.math.insertInline(),true);
+ assert.deepEqual([...Editor.nodes(e,{at:[],match:n=>n.type==='math-inline',voids:true})].map(([n])=>n.latex),['']);
+ const h=fixture();h.children=[title(5,[{text:'Title '}])];Transforms.select(h,Editor.end(h,[0]));
+ Transforms.insertNodes(h,formula('x^2'),{at:[0,1]});
+ assert.deepEqual([...Editor.nodes(h,{at:[],match:n=>n.type==='math-inline',voids:true})].map(([n])=>n.latex),['x^2']);
+ assert.equal(Node.string(h.children[0]),'Title ');
 });
 
 test('pasted headings and fragments inside headings keep the source as text while body formulas remain',()=>{

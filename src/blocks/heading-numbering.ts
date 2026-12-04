@@ -1,7 +1,7 @@
 import { Editor, Element, Node, Range, Transforms } from 'slate'
 import type { Location, Path } from 'slate'
 import { withHistoryBatch } from '../wysimark/utils/with-history-batch'
-import { headingPathsForLevel, rootCache } from './model'
+import { headingPathsForLevel, listHeadingLevel, resolveOrderedNumbers, rootCache } from './model'
 import { isHeading, isMainHeadingOrOwner } from './heading-policy'
 import { setListBlock } from './list-container'
 import { unwrapHeadingList } from './heading-conversion'
@@ -18,12 +18,31 @@ type HeadingListState = {
 }
 const listStates = new WeakMap<ReturnType<typeof rootCache>['headings'], HeadingListState>()
 
+/** Older pasted prefixes pinned even the next sequential number. */
+function bindSequentialHeadingNumbers(editor: Editor) {
+  const pinned = (node: Node) => {
+    if (!Element.isElement(node) || node.__numbering !== 'explicit') return false
+    const level = listHeadingLevel(node)
+    return level !== undefined && level <= 4
+  }
+  if (!editor.children.some(pinned)) return
+  const sequential = new Set<Node>()
+  resolveOrderedNumbers(editor.children, sequential)
+  editor.children.forEach((node, index) => {
+    if (sequential.has(node) && pinned(node)) {
+      Transforms.unsetNodes(editor, 'start', { at: [index] })
+      Transforms.setNodes(editor, { __numbering: 'continue' }, { at: [index] })
+    }
+  })
+}
+
 export function toggleHeadingListLevel(editor: Editor, level: HeadingListLevel, style: HeadingListStyle): void {
   if (editor.wysimark.readOnly) return
   const { byLevel, defaults } = headingListState(editor)
   const enabled = byLevel[level] !== style
   const paths = headingPathsForLevel(editor, level)
   withHistoryBatch(editor, () => {
+    bindSequentialHeadingNumbers(editor)
     saveDefaults(editor, { ...(defaults ?? byLevel), [level]: enabled ? style : null })
     // Work backwards so wrapping or unwrapping does not shift subsequent paths.
     const settings = { style, enabled }
@@ -57,6 +76,9 @@ export function headingListState(editor: Editor): HeadingListState {
       const current = counts.get(level)
       if (!current) {
         if (defaults) return defaults[level]
+        // H4 is available in the menu, but starts unselected unless the note
+        // (or a real H4 heading) explicitly enables a style.
+        if (level === 4) return null
         const enabled = savedLevels ? savedLevels.includes(level) : defaultHeadingListStyles[level] !== null
         return enabled ? fallbackStyle : null
       }
@@ -137,6 +159,7 @@ export function convertSelectedHeadingList(editor:Editor,style:HeadingListStyle,
     return heading?currentHeadingStyle(editor,...heading)===style:node.type===type
   })
   withHistoryBatch(editor,()=>{
+    bindSequentialHeadingNumbers(editor)
     for(const [node,path] of entries.reverse()) {
       if(!Element.isElement(node))continue
       const heading=headingAt(node,path)
@@ -153,7 +176,10 @@ export function deleteHeadingListPrefix(editor:Editor):boolean {
   if(!entry||!Element.isElement(entry[0])||!Editor.isStart(editor,editor.selection.anchor,entry[1]))return false
   const style=currentHeadingStyle(editor,entry[0],entry[1])
   if(!style)return false
-  withHistoryBatch(editor,()=>setHeadingList(editor,entry[1],{style:entry[0].__headingList?.style??style,enabled:false}))
+  withHistoryBatch(editor,()=>{
+    bindSequentialHeadingNumbers(editor)
+    setHeadingList(editor,entry[1],{style:entry[0].__headingList?.style??style,enabled:false})
+  })
   return true
 }
 

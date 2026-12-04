@@ -6,7 +6,7 @@ const {createEditor, Editor, Node, Transforms} = require('slate');
 const {withHistory} = require('slate-history');
 const loaded = new Module('heading-numbering.cjs');
 loaded.require = id => id === 'obsidian' ? {getLanguage: () => 'en'} : require(id);
-loaded._compile(buildSync({stdin:{contents:"export * from './src/blocks/heading-numbering'; export {resolveOrderedNumbers,rootCache} from './src/blocks/model'; export {parse,serialize} from './src/wysimark/convert'; export {outlineHeadings} from './src/outline'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-history'],write:false}).outputFiles[0].text, 'heading-numbering.cjs');
+loaded._compile(buildSync({stdin:{contents:"export * from './src/blocks/heading-numbering'; export {normalizeOrderedText,resolveOrderedNumbers,rootCache} from './src/blocks/model'; export {parse,serialize} from './src/wysimark/convert'; export {outlineHeadings} from './src/outline'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-history'],write:false}).outputFiles[0].text, 'heading-numbering.cjs');
 const {resolveOrderedNumbers, headingListState, toggleHeadingListLevel, convertSelectedHeadingList, deleteHeadingListPrefix, parse, serialize} = loaded.exports;
 const heading = (level, extra={}) => ({type:'heading',level,children:[{text:`Title ${level}`,bold:true}],...extra});
 const paragraph = text => ({type:'paragraph',children:[{text}]});
@@ -18,6 +18,28 @@ const fixture = nodes => {
   return editor;
 };
 const labels = editor => Array.from(resolveOrderedNumbers(editor.children).numberLabels.values());
+
+test('numeric text pasted into headings is converted to a live sequence',()=>{
+ const editor=fixture(parse('## 1. First\n\n## 2. Second\n\n## 3. Third'));
+ for(let index=0;index<3;index++)assert(loaded.exports.normalizeOrderedText(editor,[editor.children[index],[index]]));
+ assert.deepEqual(editor.children.map(node=>node.__numbering),['continue','continue','continue']);
+ assert.deepEqual(labels(editor),['1.','2.','3.']);
+ Transforms.select(editor,Editor.start(editor,[1,0]));
+ assert(deleteHeadingListPrefix(editor));
+ assert.deepEqual(labels(editor),['1.','2.']);
+ assert.equal(Node.string(editor.children[2]),'Third');
+});
+
+test('legacy pasted headings renumber on toolbar toggle and preserve a custom start',()=>{
+ const editor=fixture([1,2,3,8].map(start=>numbered(2,{start,__numbering:'explicit'})));
+ Transforms.select(editor,Editor.start(editor,[1,0]));
+ const before=structuredClone(editor.children);
+ assert(convertSelectedHeadingList(editor,'number',true));
+ assert.deepEqual(labels(editor),['1.','2.','8.']);
+ assert(convertSelectedHeadingList(editor,'number',true));
+ assert.deepEqual(labels(editor),['1.','2.','3.','8.']);
+ editor.undo();editor.undo();assert.deepEqual(editor.children,before);
+});
 
 function setAllHeadingLevels(editor,style){
  for(const level of [1,2,3,4])if(headingListState(editor).byLevel[level]!==style)toggleHeadingListLevel(editor,level,style);

@@ -61,6 +61,13 @@ test('an absent level defaults to enabled in numeric mode too',()=>{
  assert.deepEqual(headingListLevels(editor),[1,2,3,4]);assert.equal(headingListState(editor).byLevel[2],'number');
 });
 
+test('H4 starts unselected even when a legacy heading list included it',()=>{
+ const legacy={type:'heading',level:1,__headingList:{style:'hash',enabled:true,levels:[1,2,3,4]},children:[{text:'legacy'}]};
+ const editor=fixture([legacy,paragraph('body')]);
+ assert.equal(headingListState(editor).byLevel[4],null);
+ assert.deepEqual(headingListState(editor).activeLevels.hash,[1,2,3]);
+});
+
 test('cross-block conversion uses one snapshot for every new heading',()=>{
  const editor=fixture([paragraph('first'),paragraph('second'),heading(1)]);setAllHeadingLevels(editor,'number');
  Transforms.select(editor,{anchor:Editor.start(editor,[0]),focus:Editor.end(editor,[1])});

@@ -386,14 +386,17 @@ export function normalizeOrderedText(editor: Editor, [node,path]: NodeEntry): bo
     Transforms.delete(editor,{at:{anchor:start,focus:end}})
     let listPath=path
     if(node.type==='heading') {
+      const numbering = node.level >= 1 && node.level <= 4 && !node.__subtitle
+        ? { start: undefined, __numbering: 'continue' as const }
+        : { start: Number(match[1]), __numbering: 'explicit' as const }
       const containing=Editor.above(editor,{at:path,match:n=>Element.isElement(n)&&n.type==='ordered-list-item'})
       if(containing) {
         listPath=containing[1]
-        Transforms.setNodes(editor,{start:Number(match[1]),__numbering:'explicit'},{at:listPath})
+        Transforms.setNodes(editor,numbering,{at:listPath})
       } else {
         Transforms.wrapNodes(editor,{
           type:'ordered-list-item',depth:blockDepth(node),blockChildren:true,
-          start:Number(match[1]),__numbering:'explicit',children:[],
+          ...numbering,children:[],
         },{at:path})
       }
     } else {

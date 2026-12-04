@@ -1,4 +1,4 @@
-import { Editor, Element, Node, Point, Range, Text, Transforms } from "slate"
+import { Editor, Element, Node, Path, Point, Range, Text, Transforms } from "slate"
 import type { Descendant } from "slate"
 import { HistoryEditor } from "slate-history"
 import { createPlugin, TypedPlugin } from "../sink"
@@ -9,12 +9,27 @@ import { materializeTextBoundary } from "../../blocks/boundary"
 import { mathSelectionSource } from './selection-source'
 import { restoreInlineMathText, selectedInlineMath } from './inline-text'
 import { withHistoryBatch } from '../utils/with-history-batch'
-import { selectionHasHeading } from '../../blocks/heading-policy'
+import { selectionHasMainHeading } from '../../blocks/heading-policy'
 import { withHeadingMathPolicy } from './heading-math'
 
 const isMath = (node: unknown): node is MathElement => Element.isElement(node) && (node.type === "math-inline" || node.type === "math-block")
+/** A table selection is valid only when it stays inside one cell. */
+function selectionInsideOneCell(editor: Editor): boolean {
+  const selection = editor.selection
+  if (!selection) return false
+  let cellPath: Path | undefined
+  for (const [, path] of Editor.nodes(editor, { at: selection, mode: 'lowest',
+    match: node => Element.isElement(node) && node.type === 'table-cell' })) {
+    if (cellPath) return false
+    cellPath = path
+  }
+  if (!cellPath) return true
+  const [start, end] = Range.edges(selection)
+  return Point.compare(start, Editor.start(editor, cellPath)) >= 0 &&
+    Point.compare(end, Editor.end(editor, cellPath)) <= 0
+}
 export function canInsertMath(editor: Editor): boolean {
-  return !editor.wysimark.readOnly && !!editor.selection && !selectionHasHeading(editor) && !Editor.above(editor, {
+  return !editor.wysimark.readOnly && !!editor.selection && selectionInsideOneCell(editor) && !selectionHasMainHeading(editor) && !Editor.above(editor, {
     match: node => Element.isElement(node) && ['inline-code', 'code-block', 'html-block', 'link-definition'].includes(node.type),
   })
 }

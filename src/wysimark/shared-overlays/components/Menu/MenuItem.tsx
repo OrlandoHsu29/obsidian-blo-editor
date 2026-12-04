@@ -33,7 +33,11 @@ export function MenuItem({
   }, [editor, item, disabled, dest, close, menuLayer])
   return (
     <>
-      <$MenuItem onClick={onClick} aria-disabled={disabled || undefined} style={disabled ? { opacity: 0.45, cursor: 'default' } : undefined}>
+      <$MenuItem onClick={onClick} onMouseDown={event => {
+        // Keep the editor selection (including a table cell selection) alive
+        // until the action runs; otherwise only the keyboard shortcut works.
+        if (event.button === 0 && item.action) event.preventDefault()
+      }} aria-disabled={disabled || undefined} style={disabled ? { opacity: 0.45, cursor: 'default' } : undefined}>
         <div className="--icon">
           <item.icon />
         </div>

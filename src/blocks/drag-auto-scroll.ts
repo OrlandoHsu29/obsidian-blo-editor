@@ -1,3 +1,21 @@
+/** Speed in px/s for a pointer near a vertical edge. The top ramps to its cap
+ * at the visible edge and stops above it; the bottom permits a small overshoot
+ * beyond the scroller, where it reaches its cap. */
+export const AUTO_SCROLL_OUTSIDE = 24
+export function edgeScrollSpeed(y: number, top: number, bottom: number, edge: number, max = 640,
+  topOvershoot = 0, bottomOvershoot = AUTO_SCROLL_OUTSIDE): number {
+  if (!(edge > 0) || y < top - topOvershoot || y > bottom + bottomOvershoot) return 0
+  if (y < top + edge) {
+    const amount = Math.max(0, Math.min(1, (top + edge - y) / (edge + topOvershoot)))
+    return -Math.round(max * amount * amount)
+  }
+  if (y > bottom - edge) {
+    const amount = Math.max(0, Math.min(1, (y - bottom + edge) / (edge + bottomOvershoot)))
+    return Math.round(max * amount * amount)
+  }
+  return 0
+}
+
 /** Scroll only this editor's nearest vertical scroller during a block drag. */
 export function startBlockDragAutoScroll(editable: HTMLElement, onScroll: (x: number, y: number) => void): () => void {
   const doc = editable.ownerDocument, win = doc.defaultView!
@@ -8,6 +26,9 @@ export function startBlockDragAutoScroll(editable: HTMLElement, onScroll: (x: nu
   }
   if (!scroller) return () => {}
   const container = scroller
+  // The sticky toolbar covers the top of the scrollport. Scrolling starts at
+  // its lower edge, so moving into the toolbar no longer accelerates upward.
+  const toolbar = editable.closest('.wysimark-container')?.querySelector<HTMLElement>('[data-wysimark-toolbar]')
   // Lazy chunks change their measured height while entering the viewport.
   // Native scroll anchoring must not move the page against the drag direction.
   const overflowAnchor = container.style.overflowAnchor
@@ -15,28 +36,44 @@ export function startBlockDragAutoScroll(editable: HTMLElement, onScroll: (x: nu
   container.style.overflowAnchor = 'none'
   container.style.scrollBehavior = 'auto'
   container.scrollTo({ top: container.scrollTop, behavior: 'auto' })
-  let pointer: { x: number; y: number } | null = null, frame = 0, previousTime = 0, disposed = false
+  let pointer: { x: number; y: number } | null = null, frame = 0, previousTime = 0, edgeSince = 0, direction = 0, disposed = false
   const stop = () => {
     if (frame) win.cancelAnimationFrame(frame)
-    frame = 0; previousTime = 0; pointer = null
+    frame = 0; previousTime = 0; edgeSince = 0; direction = 0; pointer = null
   }
   const velocity = () => {
     if (!pointer || !editable.isConnected || !container.isConnected) return 0
     const bounds = container.getBoundingClientRect()
-    const top = Math.max(0, bounds.top), bottom = Math.min(win.innerHeight, bounds.bottom)
-    if (pointer.x < Math.max(0, bounds.left) || pointer.x > Math.min(win.innerWidth, bounds.right) || pointer.y < top || pointer.y > bottom) return 0
-    const edge = Math.min(72, (bottom - top) / 4)
-    if (edge <= 0) return 0
-    // Speed increases toward the edge, independent of native dragover frequency.
-    if (pointer.y < top + edge && container.scrollTop > 0) return -900 * (top + edge - pointer.y) / edge
-    if (pointer.y > bottom - edge && container.scrollTop < container.scrollHeight - container.clientHeight) return 900 * (pointer.y - bottom + edge) / edge
-    return 0
+    const rawTop = Math.max(0, bounds.top), bottom = Math.min(win.innerHeight, bounds.bottom)
+    const toolbarBottom = toolbar?.isConnected ? toolbar.getBoundingClientRect().bottom : 0
+    const top = Math.min(bottom, Math.max(rawTop, toolbarBottom))
+    if (bottom - top <= 0) return 0
+    if (pointer.x < Math.max(0, bounds.left) - AUTO_SCROLL_OUTSIDE || pointer.x > Math.min(win.innerWidth, bounds.right) + AUTO_SCROLL_OUTSIDE) return 0
+    const upward = pointer.y < (top + bottom) / 2
+    const edge = Math.min(40, (bottom - top) / 3)
+    // The top stops above the toolbar; the bottom allows a short overshoot.
+    // Both directions share the same 420px/s cap and 40px band.
+    const speed = edgeScrollSpeed(pointer.y, top, bottom, edge, 420, 0, upward ? 0 : AUTO_SCROLL_OUTSIDE)
+    if (speed < 0 && container.scrollTop <= 0) return 0
+    if (speed > 0 && container.scrollTop >= container.scrollHeight - container.clientHeight) return 0
+    return speed
   }
   const tick = (time: number) => {
     frame = 0
     const speed = velocity()
-    if (!speed || disposed) { previousTime = 0; return }
-    const elapsed = previousTime ? Math.min(48, time - previousTime) : 1000 / 60
+    if (!speed || disposed) { previousTime = 0; edgeSince = 0; direction = 0; return }
+    const sign = Math.sign(speed)
+    if (sign !== direction) {
+      direction = sign
+      previousTime = 0
+      edgeSince = time
+    }
+    // A brief edge crossing should not start a large scroll.
+    if (time - edgeSince < 120) {
+      frame = win.requestAnimationFrame(tick)
+      return
+    }
+    const elapsed = previousTime ? Math.min(32, time - previousTime) : 1000 / 60
     previousTime = time
     const before = container.scrollTop
     container.scrollTop += speed * elapsed / 1000

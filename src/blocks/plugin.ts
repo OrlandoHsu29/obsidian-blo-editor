@@ -72,12 +72,18 @@ export const BlockStructurePlugin=createPlugin<Types>(editor=>{
  }
  editor.insertText=text=>{
   if(text&&deleteMixedTableSelection(editor,()=>editor.insertText(text)))return
-  const row=activeImageRow(editor)?.index
-  if(!text||boundaryBlockIndex(editor)===undefined&&row===undefined)return insertText(text)
-  Editor.withoutNormalizing(editor,()=>{
-   if(row!==undefined)selectStructuredBoundary(editor,row)
-   materializeTextBoundary(editor);insertText(text)
-  })
+  const write=()=>{
+   const row=activeImageRow(editor)?.index
+   if(!text||boundaryBlockIndex(editor)===undefined&&row===undefined)return insertText(text)
+   Editor.withoutNormalizing(editor,()=>{
+    if(row!==undefined)selectStructuredBoundary(editor,row)
+    materializeTextBoundary(editor);insertText(text)
+   })
+  }
+  // Replacing a drag selection must not merge into the previous typing batch.
+  if(text&&editor.selection&&Range.isExpanded(editor.selection)&&HistoryEditor.isHistoryEditor(editor)) {
+   HistoryEditor.withNewBatch(editor,write)
+  } else write()
  }
  editor.insertFragment=(fragment,options)=>{
   const insert=()=>insertFragment(pasteTextContent(editor,uniquePastedBlockIds(editor,cleanPastedFragment(fragment as Descendant[]))),options)

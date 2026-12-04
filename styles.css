@@ -375,6 +375,18 @@
     outline: none;
 }
 
+/* Keep a large, non-block page-end area for editing. Clicks in it still use
+   the existing "add a trailing line" pointer path. The container descendant
+   selector outranks the generated ks-editor-* padding shorthand. */
+.wysimark-editor-container .wysimark-editor {
+    box-sizing: border-box;
+    padding-bottom: calc(3em + var(--blo-editor-end-space, 0px));
+}
+.wysimark-editor-wrapper { --blo-editor-end-space: clamp(120px, 30vh, 360px); --blo-editor-caret-space: 24px; }
+.wysimark-editor-container { scroll-padding-bottom: var(--blo-editor-caret-space, 0px); }
+.wysimark-reading .wysimark-editor-wrapper,
+.blo-presentation .wysimark-editor-wrapper { --blo-editor-end-space: 0px; --blo-editor-caret-space: 0px; }
+
 /* Fixed typography; each root block owns its single preceding gap. */
 .wysimark-editor { --wysimark-block-spacing: 1em; line-height: 1.65 !important; }
 /* MathJax uses negative letter spacing for its breakable operator spaces. */

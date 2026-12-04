@@ -1,5 +1,6 @@
 import { Editor, Element, Node, Point, Range, Transforms } from 'slate'
 import { blockDepth, canIndentBlock, isListBlock } from './model'
+import { isOrdinaryQuote, quoteChildIndent } from './quote-indent'
 import { setHeadingNode } from './heading-conversion'
 import { setListBlock } from './list-container'
 import { convertCodeBlockToParagraph } from '../wysimark/code-block-plugin/methods/convertCodeBlockToParagraph'
@@ -43,11 +44,17 @@ export function clearSelectedBlockStyles(editor: Editor, at: Range): void {
         if (!Element.isElement(child)) return
         const childPath = [...path, index]
         if (!Range.intersection(at, Editor.range(editor, childPath))) return
+        const absDepth = canIndentBlock(child)
+          ? Math.min(32, isOrdinaryQuote(node)
+            ? Math.max(blockDepth(node) + quoteChildIndent(child), blockDepth(child))
+            : Math.max(blockDepth(node), blockDepth(child)))
+          : 0
         const props = {
-          ...(canIndentBlock(child) && blockDepth(node) > blockDepth(child) ? { __blockDepth: blockDepth(node) } : {}),
+          ...(absDepth > 0 ? { __blockDepth: absDepth, ...(isListBlock(child) ? { depth: absDepth } : {}) } : {}),
           ...(complete && index === 0 && node.__blockId ? { __blockId: node.__blockId } : {}),
         }
         if (Object.keys(props).length) Transforms.setNodes(editor, props, { at: childPath })
+        if (child.__quoteIndent !== undefined) Transforms.unsetNodes(editor, '__quoteIndent', { at: childPath })
       })
     }
     Transforms.unwrapNodes(editor, { at, match: quote, mode: 'all', split: true })

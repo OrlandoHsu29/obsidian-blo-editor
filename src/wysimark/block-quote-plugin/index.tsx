@@ -16,8 +16,9 @@ import {
 
 import { getCalloutInfo } from "./callout"
 import { deleteQuotePrefix } from "./delete-backward"
-import { blockDepth, quoteContentIndent } from '../../blocks/model'
-import { sharedQuoteIndent } from '../../blocks/quote-indent'
+import { blockDepth, canIndentBlock, isListBlock, quoteContentIndent } from '../../blocks/model'
+import { isOrdinaryQuote, normalizeQuoteIndent, quoteChildIndent, setQuoteChildIndent, sharedQuoteIndent } from '../../blocks/quote-indent'
+import { withHistoryBatch } from '../utils/with-history-batch'
 import {
   $BlockQuote, $Callout, $CalloutBody, $CalloutFoldIcon, $CalloutIcon,
   $CalloutTitle, $CalloutTitleText,
@@ -79,7 +80,8 @@ function BlockQuote({
   const inherited=parent?quoteContentIndent(parent[0]):path.length===1?blockDepth(element):0
   const shared = sharedQuoteIndent(element)
   const inheritedShared = parent && parent[1].length === path.length - 1 ? sharedQuoteIndent(parent[0]) : 0
-  const offset = Math.max(0, indent - inherited) + Math.max(0, shared - inheritedShared)
+  const nestedOwn = parent && parent[1].length === path.length - 1 ? ((element as Element).__quoteIndent ?? 0) : 0
+  const offset = Math.max(0, indent - inherited) + Math.max(0, shared - inheritedShared) + nestedOwn
   return <$BlockQuote {...attributes} style={{marginLeft:`calc(${offset*2}em + 2px)`,
     '--blo-shared-quote-indent':`${shared*2}em`,
     '--blo-quote-content-indent':`${indent*2}em`} as CSSProperties}>{children}</$BlockQuote>
@@ -138,16 +140,56 @@ export const BlockQuotePlugin = createPlugin<BlockQuotePluginCustomTypes>(
     editor.supportsBlockQuote = true
     editor.blockQuotePlugin = {
       indent: () => {
-        if(selectionHasHeading(editor))return
-        Transforms.wrapNodes(
-          editor,
-          { type: "block-quote", children: [] },
-          { match: matchBlockQuoteSafe }
-        )
+        if (selectionHasHeading(editor) || !editor.selection) return
+        const entries = [...Editor.nodes(editor, { match: matchBlockQuoteSafe, mode: 'highest' })]
+        if (!entries.length) return
+        withHistoryBatch(editor, () => {
+          const allRoot = entries.every(([, p]) => p.length === 1)
+          const minDepth = allRoot ? Math.min(...entries.map(([n]) => blockDepth(n))) : 0
+          if (allRoot && minDepth > 0) {
+            for (const [node, path] of entries) {
+              if (!Element.isElement(node)) continue
+              const rel = Math.max(0, blockDepth(node) - minDepth)
+              setQuoteChildIndent(editor, node, path, rel)
+            }
+          } else if (allRoot) {
+            for (const [node, path] of entries) {
+              if (!Element.isElement(node)) continue
+              const d = blockDepth(node)
+              if (d > 0 && !isListBlock(node)) setQuoteChildIndent(editor, node, path, d)
+            }
+          }
+          Transforms.wrapNodes(
+            editor,
+            { type: "block-quote", ...(minDepth > 0 ? { __blockDepth: minDepth } : {}), children: [] },
+            { match: matchBlockQuoteSafe }
+          )
+        })
       },
       outdent: () => {
-        Transforms.liftNodes(editor, {
-          match: (node, path) => matchBlockQuoteSafe(node) && path.length > 1,
+        if (!editor.selection) return
+        withHistoryBatch(editor, () => {
+          const entries = [...Editor.nodes(editor, {
+            match: (node, path) => matchBlockQuoteSafe(node) && path.length > 1,
+          })]
+          for (const [node, path] of entries) {
+            if (!Element.isElement(node)) continue
+            const parentPath = path.slice(0, -1)
+            const parent = Node.get(editor, parentPath)
+            if (!isOrdinaryQuote(parent)) continue
+            if (parentPath.length === 1) {
+              const abs = canIndentBlock(node) ? Math.min(32, blockDepth(parent) + quoteChildIndent(node)) : 0
+              if (isListBlock(node)) Transforms.setNodes(editor, { depth: abs, __blockDepth: abs }, { at: path })
+              else if (abs > 0) Transforms.setNodes(editor, { __blockDepth: abs }, { at: path })
+              if (node.__quoteIndent !== undefined) Transforms.unsetNodes(editor, '__quoteIndent', { at: path })
+            } else if (isOrdinaryQuote(Node.parent(editor, parentPath))) {
+              const rel = Math.min(32, (parent.__quoteIndent ?? 0) + quoteChildIndent(node))
+              setQuoteChildIndent(editor, node, path, rel)
+            }
+          }
+          Transforms.liftNodes(editor, {
+            match: (node, path) => matchBlockQuoteSafe(node) && path.length > 1,
+          })
         })
       },
       isActive: () => {
@@ -263,9 +305,11 @@ export const BlockQuotePlugin = createPlugin<BlockQuotePluginCustomTypes>(
           }
           // Slate's fallback for an empty element can leave a bare text leaf.
           const leaf = node.children.findIndex(Text.isText)
-          if (leaf < 0) return false
-          Transforms.wrapNodes(editor, { type: "paragraph", children: [] }, { at: [...path, leaf] })
-          return true
+          if (leaf >= 0) {
+            Transforms.wrapNodes(editor, { type: "paragraph", children: [] }, { at: [...path, leaf] })
+            return true
+          }
+          return normalizeQuoteIndent(editor, [node, path])
         },
         deleteBackward: () => deleteQuotePrefix(editor),
       },

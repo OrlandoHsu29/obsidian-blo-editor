@@ -35,6 +35,7 @@ const {withBlocks,blockDepth,sharedQuoteIndent,isWholeBlockSelected,parse,serial
 const p=(text='',depth=0)=>({type:'paragraph',__blockDepth:depth,children:[{text}]});
 function fixture(nodes){const e=withHistory(createEditor());e.wysimark={readOnly:false};withBlocks(e,{});e.children=nodes;Editor.normalize(e,{force:true});e.history.undos=[];Transforms.select(e,Editor.end(e,[0]));return e}
 function tab(e){let prevented=false;const handled=e.sink.plugins[0].editableProps.onKeyDown({key:'Tab',nativeEvent:{},preventDefault(){prevented=true},stopPropagation(){}});assert(handled&&prevented)}
+function shiftTab(e){let prevented=false;const handled=e.sink.plugins[0].editableProps.onKeyDown({key:'Tab',shiftKey:true,nativeEvent:{},preventDefault(){prevented=true},stopPropagation(){}});assert(handled&&prevented)}
 
 test('empty quotations can be opened and serialized alongside Blo block metadata',()=>{
  const source='<!-- wysimark-block:v1 %7B%22depth%22%3A0%7D -->\n\n>\n\n<!-- wysimark-block:v1 %7B%22depth%22%3A0%7D -->\n\nFollowing\n';
@@ -103,28 +104,112 @@ test('pasted delimiters respect Markdown containers and preserve literal code an
  assert(normalized.endsWith('$p$ $q$'));
 });
 
-test('Tab indents only the quoted child or children touched by the range and persists the offsets',()=>{
- const e=fixture(parse('> first\n>\n> - second\n>\n> third'));
- const depths=()=>e.children[0].children.map(node=>node.__quoteIndent??0);
- Transforms.select(e,Editor.start(e,[0,1]));tab(e);assert.deepEqual(depths(),[0,1,0]);
- Transforms.select(e,{anchor:Editor.end(e,[0,1]),focus:Editor.start(e,[0,0])});tab(e);assert.deepEqual(depths(),[1,2,0]);
- assert.equal(blockDepth(e.children[0]),0);
- const saved=parse(serialize(e.children));assert.deepEqual(saved[0].children.map(node=>node.__quoteIndent??0),[1,2,0]);
- e.undo();assert.deepEqual(depths(),[0,1,0]);
+test('Tab and Shift+Tab inside an ordinary quote follow per-line indent, subtree propagation, and minimum-indent normalization',()=>{
+ const e=fixture(parse('> first\n>\n> second\n>\n> third'));
+ const quote=()=>e.children[0];
+ const absDepths=()=>quote().children.map(node=>blockDepth(quote())+(node.__quoteIndent??0));
+
+ // 1. Tab on line 2 indents ONLY line 2; quote bar stays at 0.
+ Transforms.select(e,Editor.start(e,[0,1]));
+ tab(e);
+ assert.equal(blockDepth(quote()),0);
+ assert.deepEqual(absDepths(),[0,1,0]);
+
+ // 2. Tab twice on line 3 -> [0, 1, 2], quote bar still at 0.
+ Transforms.select(e,Editor.start(e,[0,2]));
+ tab(e);tab(e);
+ assert.equal(blockDepth(quote()),0);
+ assert.deepEqual(absDepths(),[0,1,2]);
+
+ // 3. Tab on line 1 (parent of lines 2 and 3) propagates to subtree -> [1, 2, 3],
+ //    so quote bar automatically follows min=1 (Q=1, relative=[0, 1, 2]).
+ Transforms.select(e,Editor.start(e,[0,0]));
+ tab(e);
+ assert.equal(blockDepth(quote()),1);
+ assert.deepEqual(quote().children.map(n=>n.__quoteIndent??0),[0,1,2]);
+ assert.deepEqual(absDepths(),[1,2,3]);
+
+ // 4. Undo reverses the whole subtree indent in one step.
+ e.undo();
+ assert.equal(blockDepth(quote()),0);
+ assert.deepEqual(absDepths(),[0,1,2]);
+ e.redo();
+ assert.equal(blockDepth(quote()),1);
+ assert.deepEqual(absDepths(),[1,2,3]);
+
+ // 5. Shift+Tab on a non-flush line (r > 0) outdents ONLY that line and its subtree;
+ //    Shift+Tab on a flush line (r === 0) outdents the ENTIRE quote synchronously,
+ //    preserving internal relative indents and external child alignment.
+ const eq=fixture([
+  {type:'block-quote',__blockDepth:2,children:[p('a'),{type:'paragraph',__quoteIndent:1,children:[{text:'b'}]},{type:'paragraph',__quoteIndent:2,children:[{text:'c'}]}]},
+  p('ext-child',3),
+ ]);
+ // Non-flush line 2 (r=1) + its child line 3 (r=2) outdent together; quote stays at Q=2.
+ Transforms.select(eq,Editor.start(eq,[0,1]));
+ shiftTab(eq);
+ assert.equal(blockDepth(eq.children[0]),2);
+ assert.deepEqual(eq.children[0].children.map(n=>n.__quoteIndent??0),[0,0,1]);
+ assert.equal(blockDepth(eq.children[1]),3);
+ // Now line 2 is flush with the quote bar (r=0): Shift+Tab moves the WHOLE quote
+ // back one level (Q: 2 -> 1), keeping internal relative indents [0, 0, 1] and moving ext-child (3 -> 2).
+ shiftTab(eq);
+ assert.equal(blockDepth(eq.children[0]),1);
+ assert.deepEqual(eq.children[0].children.map(n=>n.__quoteIndent??0),[0,0,1]);
+ assert.equal(blockDepth(eq.children[1]),2);
+ // Another Shift+Tab on flush line 1 moves the whole quote to Q=0.
+ Transforms.select(eq,Editor.start(eq,[0,0]));
+ shiftTab(eq);
+ assert.equal(blockDepth(eq.children[0]),0);
+ assert.deepEqual(eq.children[0].children.map(n=>n.__quoteIndent??0),[0,0,1]);
+ assert.equal(blockDepth(eq.children[1]),1);
+
+ // 6. External child blocks below the quote follow delta-Q when quote depth changes.
+ const ext=fixture([{type:'block-quote',children:[p('q1'),{type:'paragraph',__quoteIndent:1,children:[{text:'q2'}]}]},p('child',1),p('outside',0)]);
+ Transforms.select(ext,Editor.start(ext,[0,0]));
+ tab(ext);
+ assert.equal(blockDepth(ext.children[0]),1);
+ assert.equal(blockDepth(ext.children[1]),2);
+ assert.equal(blockDepth(ext.children[2]),0);
 });
 
-test('the shared quote indent follows the least-indented child across separate edits and undo',()=>{
- const e=fixture(parse('> first\n>\n> second'));
- Transforms.select(e,Editor.start(e,[0,1]));tab(e);tab(e);
- assert.equal(sharedQuoteIndent(e.children[0]),0);
- Transforms.select(e,Editor.start(e,[0,0]));tab(e);
- assert.equal(sharedQuoteIndent(e.children[0]),1);
- assert.deepEqual(e.children[0].children.map(node=>node.__quoteIndent),[1,2]);
- assert.equal(sharedQuoteIndent(parse(serialize(e.children))[0]),1);
- Transforms.select(e,Editor.range(e,[0]));tab(e);
- assert.equal(sharedQuoteIndent(e.children[0]),2);
- e.undo();assert.equal(sharedQuoteIndent(e.children[0]),1);
- e.undo();assert.equal(sharedQuoteIndent(e.children[0]),0);
+test('Backspace at the start of any line inside an ordinary quote strips the quote bar first while preserving indent',()=>{
+ const e=fixture([{type:'block-quote',__blockDepth:1,children:[
+  p('first'),
+  {type:'paragraph',__quoteIndent:1,children:[{text:'second'}]},
+  {type:'paragraph',__quoteIndent:2,children:[{text:'third'}]},
+ ]}]);
+ const before=structuredClone(e.children);
+
+ // 1st Backspace at start of middle line ("second", absDepth=2) removes ONLY
+ // the quote bar, preserves __blockDepth=2, and re-normalizes the lower split quote to Q=3!
+ const visible=()=>e.children.filter(n=>!n.__collapsible);
+ Transforms.select(e,Editor.start(e,[0,1]));
+ e.deleteBackward('character');
+ assert.equal(visible().length,3);
+ assert.equal(e.children[0].type,'block-quote');
+ assert.equal(blockDepth(e.children[0]),1);
+ assert.equal(Node.string(e.children[0]),'first');
+ assert.equal(e.children[1].type,'paragraph');
+ assert.equal(blockDepth(e.children[1]),2);
+ assert.equal(e.children[1].__quoteIndent,undefined);
+ assert.equal(Node.string(e.children[1]),'second');
+ assert.equal(e.children[2].type,'block-quote');
+ assert.equal(blockDepth(e.children[2]),3);
+ assert.equal(e.children[2].children[0].__quoteIndent,undefined);
+ assert.equal(Node.string(e.children[2]),'third');
+
+ // Subsequent Backspaces step down indent (2 -> 1 -> 0), then merge onto the end of "first".
+ e.deleteBackward('character');
+ assert.equal(blockDepth(e.children[1]),1);
+ e.deleteBackward('character');
+ assert.equal(blockDepth(e.children[1]),0);
+ e.deleteBackward('character');
+ assert.equal(visible().length,2);
+ assert.equal(Node.string(e.children[0]),'firstsecond');
+
+ // Undo restores all four steps back to the original 3-line indented quote cleanly.
+ e.undo();e.undo();e.undo();e.undo();
+ assert.deepEqual(e.children,before);
 });
 
 test('Backspace removes an empty quoted list marker without moving the quote bar or the previous item',()=>{
@@ -133,14 +218,16 @@ test('Backspace removes an empty quoted list marker without moving the quote bar
    {type:'unordered-list-item',depth:0,__quoteIndent:1,children:[{text:'Previous item'}]},
    {type:'unordered-list-item',depth:0,__quoteIndent:1,...(blockChildren?{blockChildren:true}:{}),children:blockChildren?[p()]:[{text:''}]},
   ]}]);
+  // Normalization hoists the shared indent=1 onto the quote block itself.
+  assert.equal(blockDepth(e.children[0]),1);
+  assert.equal(sharedQuoteIndent(e.children[0]),0);
   Transforms.select(e,Editor.start(e,[0,1]));
   const previous=e.children[0].children[0],before=structuredClone(e.children),selection=structuredClone(e.selection);
-  assert.equal(sharedQuoteIndent(e.children[0]),1);
   e.deleteBackward('character');
   const quote=e.children[0],paragraph=quote.children[1];
-  assert.equal(quote.type,'block-quote');assert.equal(sharedQuoteIndent(quote),1);
+  assert.equal(quote.type,'block-quote');assert.equal(blockDepth(quote),1);
   assert.equal(quote.children[0],previous);assert.equal(paragraph.type,'paragraph');
-  assert.equal(paragraph.__quoteIndent,1);assert.equal(Node.string(paragraph),'');
+  assert.equal(paragraph.__quoteIndent,undefined);assert.equal(Node.string(paragraph),'');
   assert.deepEqual(e.selection.anchor,Editor.start(e,[0,1]));
   e.undo();assert.deepEqual(e.children,before);assert.deepEqual(e.selection,selection);
  }
@@ -331,12 +418,14 @@ for(const type of ['ordered-list-item','unordered-list-item','task-list-item'])f
   assert.equal(e.children[0].type,'paragraph');assert.equal(blockDepth(e.children[0]),2);
   assert.equal(Node.string(e.children[0]),text);assert.equal(e.children[0].children[0].bold,true);assert.equal(blockDepth(e.children[1]),3);
   const after=structuredClone(e.children);e.undo();assert.deepEqual(e.children,before);assert.deepEqual(e.selection,selection);e.redo();assert.deepEqual(e.children,after);
-  if(!text){e.deleteBackward('character');assert.equal(blockDepth(e.children[0]),1);assert.equal(blockDepth(e.children[1]),3)}
+  e.deleteBackward('character');assert.equal(blockDepth(e.children[0]),1);assert.equal(blockDepth(e.children[1]),3);
  });
 }
 
-test('populated prose at the start does not outdent before its native merge',()=>{
+test('populated prose at the start outdents through its indentation levels before merging',()=>{
  const e=fixture([p('Previous'),p('Content',2)]);Transforms.select(e,Editor.start(e,[1]));
+ e.deleteBackward('character');assert.equal(e.children.length,2);assert.equal(blockDepth(e.children[1]),1);
+ e.deleteBackward('character');assert.equal(e.children.length,2);assert.equal(blockDepth(e.children[1]),0);
  e.deleteBackward('character');assert.equal(e.children.length,1);assert.equal(Node.string(e.children[0]),'PreviousContent');
 });
 
@@ -357,11 +446,11 @@ test('removing a structured list retains its child blocks and their indentation'
  assert.equal(Node.string(e.children[1]),'attached');assert.equal(blockDepth(e.children[1]),3);
 });
 
-for(const type of ['ordered-list-item','unordered-list-item','task-list-item'])for(const text of ['content',''])test(`Backspace removes ${type}, then quote, then empty indentation (${text?'populated':'empty'})`,()=>{
+for(const type of ['ordered-list-item','unordered-list-item','task-list-item'])for(const text of ['content',''])test(`Backspace removes ${type}, then quote, then indentation (${text?'populated':'empty'})`,()=>{
  const e=fixture([{type:'block-quote',__blockDepth:2,children:[{type,depth:2,children:[{text,bold:true}]}]},p('following')]);
  Transforms.select(e,Editor.start(e,[0]));const before=structuredClone(e.children);
  e.deleteBackward('character');assert.equal(e.children[0].type,'block-quote');assert.equal(e.children[0].children[0].type,'paragraph');assert.equal(blockDepth(e.children[0].children[0]),2);
  e.deleteBackward('character');assert.equal(e.children[0].type,'paragraph');assert.equal(blockDepth(e.children[0]),2);assert.equal(Node.string(e.children[0]),text);
- if(!text){e.deleteBackward('character');assert.equal(blockDepth(e.children[0]),1);e.undo()}
+ e.deleteBackward('character');assert.equal(blockDepth(e.children[0]),1);e.undo();
  e.undo();assert.equal(e.children[0].type,'block-quote');e.undo();assert.deepEqual(e.children,before);
 });

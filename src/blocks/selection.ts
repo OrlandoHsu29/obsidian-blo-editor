@@ -1,7 +1,7 @@
 import { Editor, Element, Node, Path, Point, Range, Transforms } from 'slate'
 import { HistoryEditor } from 'slate-history'
 import type { History } from 'slate-history'
-import { blockDepth, changeBlockIndent, deleteBlockGroup, groupEnd, indentSelectedBlocks, isEditorSpacer, isListBlock, rootCache } from './model'
+import { blockDepth, changeBlockIndent, deleteBlockGroup, groupEnd, indentSelectedBlocks, isEditorSpacer, rootCache } from './model'
 import { withHistoryBatch } from '../wysimark/utils/with-history-batch'
 import { boundaryBlockIndex, insertBreakAtBoundary, isStructuredBlock, rangeToMediaBlock, selectStructuredBoundary } from './boundary'
 import { ReactEditor } from 'slate-react'
@@ -145,6 +145,18 @@ export function deleteImageRowAtCaret(editor:Editor,direction:-1|1):boolean {
  return true
 }
 
+function atBlockStart(editor: Editor, index: number, point: Point): boolean {
+ if (point.offset !== 0) return false
+ if (Point.equals(point, Editor.start(editor, [index]))) return true
+ const prefix = { anchor: Editor.start(editor, [index]), focus: point }
+ if (Editor.string(editor, prefix) !== '') return false
+ for (const _ of Editor.nodes(editor, {
+  at: prefix,
+  match: n => Element.isElement(n) && Editor.isVoid(editor, n),
+ })) return false
+ return true
+}
+
 export function deleteAtBlockBoundary(editor:Editor):boolean {
  if(deleteWholeBlockSelection(editor)||deleteImageRowAtCaret(editor,-1))return true
  if(editor.wysimark.readOnly)return false
@@ -177,12 +189,12 @@ export function deleteAtBlockBoundary(editor:Editor):boolean {
     return true
    }
   }
-  // Empty prose outdents only itself. Shift+Tab keeps the subtree operation.
-  // Lists first remove their marker; populated prose keeps native deletion.
-  if(Element.isElement(node)&&!isEditorSpacer(node)&&!isStructuredBlock(node)&&
-   !isListBlock(node)&&node.type!=='block-quote'&&Editor.isEmpty(editor,node)&&
-   blockDepth(node)>0&&point.offset===0&&
-   (Point.equals(point,Editor.start(editor,[index]))||Editor.before(editor,point,{unit:'character'})?.path[0]!==index))return changeBlockIndent(editor,index,-1,false)
+  // Any indented prose paragraph (empty or populated) outdents one level at its
+  // visual start before merging. Lists first remove their marker; quotes first
+  // remove their bar; void/structured blocks keep their own deletion rules;
+  // Shift+Tab keeps the subtree operation.
+  if(Element.isElement(node)&&node.type==='paragraph'&&!node.__subtitle&&!isEditorSpacer(node)&&
+   blockDepth(node)>0&&atBlockStart(editor,index,point))return changeBlockIndent(editor,index,-1,false)
  }
  const index=boundaryBlockIndex(editor)
  if(index!==undefined) {

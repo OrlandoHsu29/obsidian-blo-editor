@@ -122,8 +122,14 @@ test('Backspace selects a link later in quoted text without changing the quote',
  assert.deepEqual(editor.selection,{anchor:{path:[0,0,0],offset:7},focus:{path:[0,0,2],offset:0}});
 });
 
-test('later quoted paragraphs still merge within their quote',()=>{
+test('later quoted paragraphs strip their quote bar on first Backspace and merge on second Backspace',()=>{
  const editor=fixture([quote(paragraph('First!'),linkedParagraph())],{path:[0,1,0],offset:0});
+ backspace(editor);
+ assert.equal(editor.children.length,2);
+ assert.equal(editor.children[0].type,'block-quote');
+ assert.equal(Node.string(editor.children[0]),'First!');
+ assert.equal(editor.children[1].type,'paragraph');
+ assert.equal(Node.string(editor.children[1]),'Example');
  backspace(editor);
  assert.equal(editor.children[0].type,'block-quote');
  assert.equal(editor.children[0].children.length,1);

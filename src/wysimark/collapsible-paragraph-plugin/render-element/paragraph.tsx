@@ -12,7 +12,7 @@ import { ParagraphElement } from ".."
 import { $Paragraph } from "./styles"
 import { getIsEmpty } from "./utils"
 
-export function Paragraph({
+function SpacerParagraph({
   element,
   attributes,
   children,
@@ -21,7 +21,7 @@ export function Paragraph({
   const readOnly = useReadOnly()
   const selected = useSelected()
   const isEmpty = getIsEmpty(element)
-  const foldHidden=useSlateSelector(useCallback(editor=>isEditorSpacer(element)&&rootCache(editor).foldedBy.has(element),[element]))
+  const foldHidden = useSlateSelector(useCallback(editor => rootCache(editor).foldedBy.has(element), [element]))
   const boundaryRef = useRef<HTMLParagraphElement>(null)
   const attachParagraph = useCallback((node: HTMLParagraphElement | null) => {
     boundaryRef.current = node
@@ -30,7 +30,7 @@ export function Paragraph({
   const anchor = useSlateSelector(useCallback(editor => {
     const index = rootCache(editor).indices.get(element)
     const previous = index === undefined ? undefined : editor.children[index - 1]
-    return isEditorSpacer(element) && isStructuredBlock(previous)
+    return isStructuredBlock(previous)
       ? `--blo-${ReactEditor.findKey(editor, previous).id}` : undefined
   }, [element]))
   useLayoutEffect(() => {
@@ -92,4 +92,30 @@ export function Paragraph({
       {children}
     </$Paragraph>
   )
+}
+
+function PlainParagraph({
+  element,
+  attributes,
+  children,
+}: ConstrainedRenderElementProps<ParagraphElement>) {
+  const selected = useSelected()
+  const isEmpty = getIsEmpty(element)
+  return (
+    <$Paragraph
+      {...attributes}
+      data-subtitle={element.__subtitle||undefined}
+      className={clsx({
+        "--selected": selected,
+        "--empty": isEmpty,
+        "--collapsible": !!element.__collapsible,
+      })}
+    >
+      {children}
+    </$Paragraph>
+  )
+}
+
+export function Paragraph(props: ConstrainedRenderElementProps<ParagraphElement>) {
+  return isEditorSpacer(props.element) ? <SpacerParagraph {...props} /> : <PlainParagraph {...props} />
 }

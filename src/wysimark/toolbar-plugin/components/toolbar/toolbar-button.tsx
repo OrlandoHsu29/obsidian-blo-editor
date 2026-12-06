@@ -1,7 +1,8 @@
 import { clsx } from "clsx"
 import { useCallback, useRef } from "react"
 import type { FunctionComponent, RefObject } from 'react'
-import { useSlate, useSlateStatic } from "slate-react"
+import type { Editor } from "slate"
+import { useSlateSelector, useSlateStatic } from "slate-react"
 
 import { formatHotkey, Menu, MenuItemData } from "../../../shared-overlays"
 import { runMenuAction } from '../../../shared-overlays/menu-action'
@@ -29,9 +30,15 @@ export function ToolbarButton({
   menuToggle?: boolean
 }) {
   const staticEditor = useSlateStatic()
-  const editor = useSlate()  // エディタの状態変更を検知
-  const isActive = item.active ? item.active(editor) : false
-  const isDisabled = item.disabled ? item.disabled(editor) : !isActive && !!r(item.title)?.includes('Depth')
+  const isDepthItem = !!r(item.title)?.includes('Depth')
+  const { isActive, isDisabled } = useSlateSelector(
+    useCallback((editor: Editor) => {
+      const active = item.active ? !!item.active(editor) : false
+      const disabled = item.disabled ? !!item.disabled(editor) : !active && isDepthItem
+      return { isActive: active, isDisabled: disabled }
+    }, [item, isDepthItem]),
+    (a, b) => a === b || !!a && !!b && a.isActive === b.isActive && a.isDisabled === b.isDisabled,
+  )
   const ref = useRef<HTMLDivElement>(null)
   const tooltip = tooltipLabel({
     title: item.title,

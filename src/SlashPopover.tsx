@@ -4,23 +4,65 @@ import { getDefaultIntegrations, subscribeDefaultIntegrations } from './integrat
 import { createPortal } from 'react-dom'
 import { Editor, Transforms } from 'slate'
 import type { RangeRef } from 'slate'
-import { ReactEditor, useSlate } from 'slate-react'
+import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react'
 import { useEditorFocused } from './wysimark/entry/use-editor-focused'
 import { getSlashContext, filterSlashCommands } from './slash-menu'
 import { AnchorDialog, AttachmentInsertDialog } from './wysimark/toolbar-plugin/components/dialog/anchor-dialog'
 import { useBlockToolbarPosition } from './wysimark/use-reposition/hooks/use-block-toolbar-position'
 
+type SlashContext = NonNullable<ReturnType<typeof getSlashContext>>
+
+function sameSlashContext(a: SlashContext | null, b: SlashContext | null): boolean {
+  return a === b || !!a && !!b && a.key === b.key && a.query === b.query
+}
+
 export function SlashPopover() {
-  const editor = useSlate(), focused = useEditorFocused(editor)
+  const editor = useSlateStatic(), focused = useEditorFocused(editor)
+  const [dialog, setDialog] = useState<{kind: 'link' | 'attachment'; range: RangeRef} | null>(null)
+  const context = useSlateSelector(
+    useCallback((ed: Editor) => (focused && !dialog ? getSlashContext(ed) : null), [focused, dialog]),
+    sameSlashContext,
+  )
+  const [dismissed, setDismissed] = useState('')
+  const closeDialog = useCallback(() => { setDialog(null); ReactEditor.focus(editor) }, [editor])
+  useEffect(() => () => { dialog?.range.unref() }, [dialog])
+  if (!dialog && (!context || context.key === dismissed)) return null
+  return (
+    <SlashPopoverActive
+      editor={editor}
+      context={context}
+      dialog={dialog}
+      setDialog={setDialog}
+      closeDialog={closeDialog}
+      dismissed={dismissed}
+      setDismissed={setDismissed}
+    />
+  )
+}
+
+function SlashPopoverActive({
+  editor,
+  context,
+  dialog,
+  setDialog,
+  closeDialog,
+  dismissed,
+  setDismissed,
+}: {
+  editor: Editor
+  context: SlashContext | null
+  dialog: {kind: 'link' | 'attachment'; range: RangeRef} | null
+  setDialog: (next: {kind: 'link' | 'attachment'; range: RangeRef} | null) => void
+  closeDialog: () => void
+  dismissed: string
+  setDismissed: (key: string) => void
+}) {
   /** The editor's own document; a popout such as the quick memo panel is separate. */
   const editorDocument = () => {
     try { return ReactEditor.toDOMNode(editor, editor).ownerDocument } catch { return document }
   }
   const preferences = editor.wysimark.integrationPreferences
   const integrations = useSyncExternalStore(preferences?.subscribe ?? subscribeDefaultIntegrations, preferences?.getSnapshot ?? getDefaultIntegrations)
-  const [dialog, setDialog] = useState<{kind: 'link' | 'attachment'; range: RangeRef} | null>(null)
-  const context = focused && !dialog ? getSlashContext(editor) : null
-  const [dismissed, setDismissed] = useState('')
   const [choice, setChoice] = useState({key: '', index: 0})
   const popup = useRef<HTMLDivElement>(null)
   const matches = context ? filterSlashCommands(context.query, integrations.drawings, editor) : []
@@ -37,8 +79,6 @@ export function SlashPopover() {
     if (command.dialog && editor.selection) setDialog({kind: command.dialog, range: Editor.rangeRef(editor, editor.selection)})
     else if (command.focusEditor !== false) ReactEditor.focus(editor)
   }
-  const closeDialog = () => { setDialog(null); ReactEditor.focus(editor) }
-  useEffect(() => () => { dialog?.range.unref() }, [dialog])
   useEffect(() => {
     if (!dialog) return
     const doc = ReactEditor.toDOMNode(editor, editor).ownerDocument
@@ -48,7 +88,7 @@ export function SlashPopover() {
     }
     doc.addEventListener('keydown', closeOnEscape, true)
     return () => doc.removeEventListener('keydown', closeOnEscape, true)
-  }, [dialog, editor])
+  }, [dialog, editor, closeDialog])
   let editable: HTMLElement | null = null
   try { editable = ReactEditor.toDOMNode(editor, editor) } catch { /* The editor has not mounted yet. */ }
   const caretRect = useCallback(() => ReactEditor.toDOMRange(editor, editor.selection!).getBoundingClientRect(), [editor])

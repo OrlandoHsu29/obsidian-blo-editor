@@ -1,11 +1,11 @@
 import { ui } from "../../utils/translations"
 import { clsx } from "clsx"
-import { useEffect } from "react"
-import { ReactEditor, useReadOnly, useSlate } from "slate-react"
+import { useCallback, useEffect } from "react"
+import { ReactEditor, useReadOnly, useSlateSelector, useSlateStatic } from "slate-react"
 import { Menu } from 'obsidian'
 import { showAnchoredMenu } from '../../use-reposition/native-menu'
 import { listHeadingLevel, MAX_BODY_LIST_NUMBER, resolveOrderedNumbers, rootCache, setNumbering } from '../../../blocks/model'
-import { Element, Node } from 'slate'
+import { Editor, Element, Node } from 'slate'
 
 import { ConstrainedRenderElementProps } from "../../sink"
 
@@ -18,22 +18,26 @@ export function OrderedListItem({
   attributes,
   children,
 }: ConstrainedRenderElementProps<OrderedListItemElement>) {
-  const editor = useSlate()
+  const editor = useSlateStatic()
+  const readOnly = useReadOnly()
 
-
-  const first=element.children[0]
-  const heading=element.blockChildren&&Element.isElement(first)&&first.type==='heading'?first:undefined
-  const readOnly=useReadOnly(),cache=rootCache(editor),index=cache.indices.get(element)
-  let number=cache.numbers.get(element) ?? element.start ?? 1
-  let label=cache.numberLabels.get(element)
-  if(index===undefined) {
-    const path=ReactEditor.findPath(editor,element),parent=Node.parent(editor,path)
-    const resolved=resolveOrderedNumbers(parent.children)
-    number=resolved.numbers.get(element) ?? number
-    label=resolved.numberLabels.get(element)
-  }
-  label??=`${number}.`
-  const subtitle=listHeadingLevel(element)===5
+  const first = element.children[0]
+  const heading = element.blockChildren && Element.isElement(first) && first.type === 'heading' ? first : undefined
+  const { index, number, label } = useSlateSelector(useCallback((editor: Editor) => {
+    const cache = rootCache(editor), index = cache.indices.get(element)
+    let number = cache.numbers.get(element) ?? element.start ?? 1
+    let label = cache.numberLabels.get(element)
+    if (index === undefined) {
+      try {
+        const path = ReactEditor.findPath(editor, element), parent = Node.parent(editor, path)
+        const resolved = resolveOrderedNumbers(parent.children)
+        number = resolved.numbers.get(element) ?? number
+        label = resolved.numberLabels.get(element)
+      } catch { /* element detached */ }
+    }
+    return { index, number, label: label ?? `${number}.` }
+  }, [element]), (a, b) => a === b || !!a && !!b && a.index === b.index && a.number === b.number && a.label === b.label)
+  const subtitle = listHeadingLevel(element) === 5
   useEffect(() => {
     const path = ReactEditor.findPath(editor, element)
     normalizeOrderedFirstAtDepth(editor, [element, path])

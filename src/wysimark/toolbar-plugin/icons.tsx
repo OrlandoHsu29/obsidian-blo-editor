@@ -1,5 +1,6 @@
+import { useCallback } from "react"
 import { TablerIcon } from "../sink"
-import { useSlate } from "slate-react"
+import { useSlateSelector } from "slate-react"
 import { Editor, Element } from "slate"
 import { DEFAULT_TEXT_COLOR } from '../marks-plugin/methods/text-color'
 import { DEFAULT_HIGHLIGHT_COLOR, highlightBackground } from '../marks-plugin/methods/highlight-color'
@@ -18,8 +19,8 @@ export const FormulaInline = () => <TablerIcon><path d="M15 8H9l3.5 4L9 16h6" />
 export const FormulaBlock = () => <TablerIcon><path d="M15 8H9l3.5 4L9 16h6" /><path d="M3.5 4.5h17M3.5 19.5h17" /></TablerIcon>
 
 export const TextColor = () => {
-  const editor = useSlate()
-  const color=editor.wysimark.getTextColor ? editor.wysimark.getTextColor() : DEFAULT_TEXT_COLOR
+  const color = useSlateSelector(useCallback((editor: Editor) =>
+    editor.wysimark.getTextColor ? editor.wysimark.getTextColor() : DEFAULT_TEXT_COLOR, []))
   return <TextColorGlyph color={color} />
 }
 const TextColorGlyph = ({color}: {color: string | null}) => <TablerIcon data-wysimark-text-color-icon>
@@ -28,7 +29,8 @@ const TextColorGlyph = ({color}: {color: string | null}) => <TablerIcon data-wys
   </TablerIcon>
 export const TextColorPreview = () => <TextColorGlyph color={null} />
 export const Highlight = () => {
-  const editor = useSlate(), color = editor.wysimark.getHighlightColor?.() ?? DEFAULT_HIGHLIGHT_COLOR
+  const color = useSlateSelector(useCallback((editor: Editor) =>
+    editor.wysimark.getHighlightColor?.() ?? DEFAULT_HIGHLIGHT_COLOR, []))
   return <TablerIcon data-wysimark-highlight-icon>
     <rect x="2" y="6" width="20" height="12" rx="1" fill={highlightBackground(color)} stroke="none" />
     <path d="M7 19 12 5l5 14M9 14h6" transform="translate(12 12) scale(1.07) translate(-12 -12)" />
@@ -92,15 +94,15 @@ export const H6 = () => (
 
 /** Resolve only the focused block's ancestors, including headings inside lists. */
 export const ParagraphStyle = () => {
-  const editor = useSlate()
-  const entry = editor.selection && Editor.above(editor, {
-    at: editor.selection.focus,
-    match: node => Element.isElement(node) && node.type === 'heading',
-  })
-  const heading = entry?.[0]
-  const CurrentIcon = heading && Element.isElement(heading) && heading.type === 'heading'
-    ? [H1, H2, H3, H4, Subheading][heading.level - 1] || Normal
-    : Normal
+  const level = useSlateSelector(useCallback((editor: Editor) => {
+    const entry = editor.selection && Editor.above(editor, {
+      at: editor.selection.focus,
+      match: node => Element.isElement(node) && node.type === 'heading',
+    })
+    const heading = entry?.[0]
+    return heading && Element.isElement(heading) && heading.type === 'heading' ? heading.level : 0
+  }, []))
+  const CurrentIcon = level ? [H1, H2, H3, H4, Subheading][level - 1] || Normal : Normal
   return <CurrentIcon />
 }
 export const Normal = () => (

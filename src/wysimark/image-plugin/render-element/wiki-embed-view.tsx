@@ -1,7 +1,7 @@
 import styled from "@emotion/styled"
 import { Fragment, useCallback, useEffect, useRef } from "react"
 import { Transforms } from "slate"
-import { ReactEditor, useReadOnly, useSelected, useSlate } from "slate-react"
+import { ReactEditor, useReadOnly, useSelected, useSlateStatic } from "slate-react"
 
 import { splitWikiSpec, wikiEmbedSpecFromUrl, wikiLinkTarget } from "../../convert/obsidian-links"
 import { AnchorDialog } from "../../anchor-plugin/render-element/AnchorDialog"
@@ -27,7 +27,7 @@ export function WikiEmbedView({
 }: {
   element: ImageInlineElement | ImageBlockElement
 }) {
-  const editor = useSlate()
+  const editor = useSlateStatic()
   const revision = useAttachmentRevision(editor, element.url)
   const selected = useSelected()
   const readOnly = useReadOnly()

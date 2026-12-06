@@ -73,9 +73,68 @@ export function headingPathsForLevel(editor: Editor, level: 1 | 2 | 3 | 4): Path
   return paths
 }
 const caches = new WeakMap<Editor,{children: Editor['children']; indices: Map<Node,number>; numbers: Map<Node,number>;numberLabels:Map<Node,string>;headings:BlockHeading[];listCount:number;listGuides:Map<Node,number>;completedTasks:Set<Node>;foldable:Set<Node>;foldedBy:Map<Node,Node>;previousVisible:Map<Node,number>}>()
+function sameRootStructure(previous: Node, next: Node): boolean {
+  if (!Element.isElement(previous) || !Element.isElement(next)) return false
+  if (previous.type !== next.type) return false
+  // Headings, blockquotes, and container list items can alter headings, quote indents, or nested lists.
+  if (previous.type === 'heading' || previous.type === 'block-quote') return false
+  if (isListBlock(previous) && isListBlock(next)) {
+    if (('blockChildren' in previous && previous.blockChildren) || ('blockChildren' in next && next.blockChildren)) return false
+    if (previous.type === 'ordered-list-item' && next.type === 'ordered-list-item' && previous.start !== next.start) return false
+    if (previous.type === 'task-list-item' && next.type === 'task-list-item' && previous.checked !== next.checked) return false
+  }
+  return blockDepth(previous) === blockDepth(next) &&
+    isEditorSpacer(previous) === isEditorSpacer(next) &&
+    previous.__collapsed === next.__collapsed &&
+    previous.__subtitle === next.__subtitle &&
+    previous.__numbering === next.__numbering
+}
+function swapMapKey<V>(map: Map<Node, V>, oldKey: Node, newKey: Node) {
+  if (!map.has(oldKey)) return
+  const value = map.get(oldKey)!
+  map.delete(oldKey)
+  map.set(newKey, value)
+}
+function replaceMapKeyInOrder<V>(map: Map<Node, V>, oldKey: Node, newKey: Node): Map<Node, V> {
+  if (!map.has(oldKey)) return map
+  const next = new Map<Node, V>()
+  for (const [key, value] of map) next.set(key === oldKey ? newKey : key, value)
+  return next
+}
+function swapSetKey(set: Set<Node>, oldKey: Node, newKey: Node) {
+  if (!set.has(oldKey)) return
+  set.delete(oldKey)
+  set.add(newKey)
+}
 export function rootCache(editor: Editor) {
   let cache=caches.get(editor)
   if (!cache || cache.children!==editor.children) {
+    // Fast path for ordinary single-block text edits: avoid rescanning all root
+    // blocks, numbering, and outline projections when structure is unchanged.
+    if (cache && cache.children.length === editor.children.length) {
+      let changed = -1
+      for (let i = 0; i < editor.children.length; i++) {
+        if (cache.children[i] !== editor.children[i]) {
+          if (changed !== -1) { changed = -2; break }
+          changed = i
+        }
+      }
+      if (changed >= 0) {
+        const oldNode = cache.children[changed], newNode = editor.children[changed]
+        if (sameRootStructure(oldNode, newNode) && !(Element.isElement(oldNode) && oldNode.__collapsed && cache.foldable.has(oldNode))) {
+          swapMapKey(cache.indices, oldNode, newNode)
+          cache.numbers = replaceMapKeyInOrder(cache.numbers, oldNode, newNode)
+          cache.numberLabels = replaceMapKeyInOrder(cache.numberLabels, oldNode, newNode)
+          swapMapKey(cache.listGuides, oldNode, newNode)
+          swapMapKey(cache.foldedBy, oldNode, newNode)
+          swapMapKey(cache.previousVisible, oldNode, newNode)
+          swapSetKey(cache.completedTasks, oldNode, newNode)
+          swapSetKey(cache.foldable, oldNode, newNode)
+          cache.children = editor.children
+          return cache
+        }
+      }
+    }
     const {numbers,numberLabels}=resolveOrderedNumbers(editor.children),indices=new Map<Node,number>(),headings:BlockHeading[]=[]
     const listGuides=new Map<Node,number>()
     const completedTasks=new Set<Node>()

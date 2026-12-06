@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSyn
 let active;
 const hooks={useCallback:fn=>fn,useRef:value=>active.refs[active.index++]??(active.refs[active.index-1]={current:value})};
 const m=new Module('toolbar-press.cjs');
-m.require=id=>id==='react'?hooks:id==='slate-react'?{useSlate:()=>active.editor,useSlateStatic:()=>active.editor}:
+m.require=id=>id==='react'?hooks:id==='slate-react'?{useSlate:()=>active.editor,useSlateStatic:()=>active.editor,useSlateSelector:(fn,eq)=>{const v=fn(active.editor);eq?.(v,null);return v}}:
  id==='../../../shared-overlays'?{formatHotkey:x=>x,Menu:()=>null}:
  id==='../../../shared-overlays/menu-action'?{runMenuAction:(item,editor)=>item.action(editor)}:
  id==='../../../use-layer'?{useLayer:()=>({layer:active.layer,open:Component=>{active.opens++;active.layer={Component}},close:()=>{active.closes++;active.layer=null}})}:

@@ -452,22 +452,51 @@ function KnowledgeSpaceContainer({
   readOnly: boolean;
   memoPanel: boolean;
 }) {
+  const fileKey = file ? `${file.path}-${reloadKey}` : null;
+  const [revealedKey, setRevealedKey] = React.useState<string | null>(null);
+  const maskHostRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (!memoPanel || !fileKey || loading) return;
+    const win = maskHostRef.current?.ownerDocument.defaultView ?? window;
+    let frame2 = 0;
+    const frame1 = win.requestAnimationFrame(() => {
+      frame2 = win.requestAnimationFrame(() => setRevealedKey(fileKey));
+    });
+    return () => {
+      win.cancelAnimationFrame(frame1);
+      if (frame2) win.cancelAnimationFrame(frame2);
+    };
+  }, [memoPanel, fileKey, loading]);
+  const showMemoMask = memoPanel && (!file || loading || revealedKey !== fileKey);
+
   if (!file) {
-    return <EmptyState loading={loading} fileName={openingFileName} />;
+    return (
+      <>
+        {!memoPanel && <EmptyState loading={loading} fileName={openingFileName} />}
+        {memoPanel && <div ref={maskHostRef} className="blo-memo-loading-mask is-visible" aria-hidden="true"><span className="blo-memo-loading-spinner" /></div>}
+      </>
+    );
   }
 
   return (
-    <KnowledgeSpaceEditorComponent
-      key={`${file.path}-${reloadKey}`}
-      initialValue={content}
-      onChange={onChange}
-      plugin={plugin}
-      connectEditor={connectEditor}
-      file={file}
-      onImageSave={onImageSave}
-      readOnly={readOnly}
-      memoPanel={memoPanel}
-    />
+    <>
+      <KnowledgeSpaceEditorComponent
+        key={fileKey!}
+        initialValue={content}
+        onChange={onChange}
+        plugin={plugin}
+        connectEditor={connectEditor}
+        file={file}
+        onImageSave={onImageSave}
+        readOnly={readOnly}
+        memoPanel={memoPanel}
+      />
+      {memoPanel && (
+        <div ref={maskHostRef} className={`blo-memo-loading-mask${showMemoMask ? ' is-visible' : ''}`} aria-hidden="true">
+          <span className="blo-memo-loading-spinner" />
+        </div>
+      )}
+    </>
   );
 }
 

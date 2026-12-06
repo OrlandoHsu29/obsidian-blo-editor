@@ -225,6 +225,7 @@ export default class BloEditorPlugin extends Plugin {
       if (!leaf || !(leaf.view instanceof BloView) || !leaf.view.currentFile) return;
       const file = leaf.view.currentFile; await leaf.view.saveFile(); this.nativeLeaves.add(leaf);
       await leaf.setViewState({ type: 'markdown', state: { file: file.path, mode: 'source', source: false }, active: true });
+      leaf.view.containerEl.addClass('blo-memo-native');
     }});
     this.editorHotkeys = installEditorHotkeys(this, () => this.app.workspace.getActiveViewOfType(BloView)?.editor ?? undefined);
     if (!this.settings.nativeShortcutMigrationVersion) {
@@ -262,6 +263,7 @@ export default class BloEditorPlugin extends Plugin {
     }));
     this.registerEvent(this.app.workspace.on('window-open', win => this.watchMemoWindow(win.doc)));
     this.registerEvent(this.app.workspace.on('window-close', win => {
+      win.doc.body?.classList.remove('blo-memo-panel-managed');
       this.memoWindows.get(win.doc)?.disconnect();
       this.memoWindows.delete(win.doc);
     }));
@@ -273,6 +275,7 @@ export default class BloEditorPlugin extends Plugin {
       }
       // Dependencies load in any order, so detect them once the workspace is up.
       void this.enableDetectedIntegrations().then(() => {
+        this.syncMemoWindowMasks();
         // A reload keeps the quick memo popout; put Blo back into it.
         if (this.settings.enableMemoPanel) void this.adoptMemoPanelViews();
       });
@@ -281,9 +284,15 @@ export default class BloEditorPlugin extends Plugin {
       if (leaf?.view instanceof MarkdownView && leaf.view.file) void this.openRichByDefault(leaf, leaf.view.file);
     });
   }
+  private syncMemoWindowMasks(onlyDoc?: Document) {
+    const active = !this.disposed && this.settings.enableMemoPanel && memoPanelEnabled(this.app);
+    const docs = onlyDoc ? [onlyDoc] : Array.from(this.memoWindows.keys());
+    for (const doc of docs) doc.body?.classList.toggle('blo-memo-panel-managed', active);
+  }
   /** Glimmer Memo marks its window after the initial Markdown view opens. */
   private watchMemoWindow(doc: Document) {
     if (this.disposed || this.memoWindows.has(doc) || !doc.body) return;
+    this.syncMemoWindowMasks(doc);
     const Observer = doc.defaultView?.MutationObserver;
     if (!Observer) return;
     let marked = isMemoPanelDocument(doc);
@@ -292,6 +301,7 @@ export default class BloEditorPlugin extends Plugin {
       if (next === marked) return;
       marked = next;
       if (!marked || this.disposed) return;
+      this.syncMemoWindowMasks(doc);
       void this.enableDetectedIntegrations().then(() => this.adoptMemoPanelViews()).catch(error => {
         console.error('Blo Editor: could not adopt the quick memo panel', error);
       });
@@ -340,6 +350,7 @@ export default class BloEditorPlugin extends Plugin {
     if (!changed) return false;
     this.syncIntegrations();
     await this.saveData(this.settings);
+    this.syncMemoWindowMasks();
     if (this.settings.enableMemoPanel) await this.adoptMemoPanelViews();
     return true;
   }
@@ -382,6 +393,7 @@ export default class BloEditorPlugin extends Plugin {
       new Notice(ui('无法启用 {name}，请检查网络或在第三方插件中手动安装并启用。', { name }));
     }
     if (feature === 'memoPanel' && this.settings[key] === enabled && !this.disposed) {
+      this.syncMemoWindowMasks();
       try { await (enabled ? this.adoptMemoPanelViews() : this.releaseMemoPanelViews()); }
       catch (error) {
         console.error('Blo Editor: could not switch the quick memo editor', error);
@@ -497,6 +509,7 @@ export default class BloEditorPlugin extends Plugin {
       await leaf.setViewState({ type: VIEW_TYPE_BLO, state: { file: file.path, mode }, active: leaf === this.app.workspace.activeLeaf }, navigation);
     } catch (error) {
       this.bloFormatCache.delete(file);
+      if (memoPanel && leaf.view instanceof MarkdownView) leaf.view.containerEl.addClass('blo-memo-native');
       console.error('Blo Editor: could not restore rich editor', error);
     } finally {
       this.openingLeaves.delete(leaf);
@@ -510,7 +523,10 @@ export default class BloEditorPlugin extends Plugin {
     disposeAttachmentCleanup(this.app);
     this.memoSetup?.close();
     this.memoSetup = null;
-    for (const observer of this.memoWindows.values()) observer.disconnect();
+    for (const [doc, observer] of this.memoWindows) {
+      doc.body?.classList.remove('blo-memo-panel-managed');
+      observer.disconnect();
+    }
     this.memoWindows.clear();
     // Views, events, and commands registered via registerView/registerEvent/addCommand
     // are automatically cleaned up by Obsidian's plugin system.

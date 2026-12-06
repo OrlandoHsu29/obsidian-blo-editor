@@ -1,5 +1,5 @@
 import { Editor, Element, Node, PathRef, Transforms } from 'slate'
-import { blockDepth } from './model'
+import { blockDepth, isListBlock } from './model'
 import { setListBlock } from './list-container'
 
 /** Detach heading-owned numbering without changing its text or attached blocks. */
@@ -35,8 +35,18 @@ export function setHeadingNode(editor:Editor,path:number[],level:number|undefine
  if(!Element.isElement(node))return
  const depth=level===undefined?blockDepth(node):0
  Transforms.setNodes(editor,{type:level===undefined?'paragraph':'heading',...(level===undefined?{}:{level:level as 1|2|3|4|5|6}),__subtitle:undefined,...(node.__blockDepth!==undefined||depth>0?{__blockDepth:depth}:{})},{at:path})
- if(level===undefined)Transforms.unsetNodes(editor,['level','__headingList'],{at:path})
+ if(level===undefined) {
+  Transforms.unsetNodes(editor,['level','__headingList'],{at:path})
+ }
  Transforms.unsetNodes(editor,['depth','checked','start','__firstAtDepth','__numbering'],{at:path})
+ if(level===undefined&&path.length>1) {
+  const parentPath=path.slice(0,-1)
+  const parent=Node.get(editor,parentPath)
+  if(Element.isElement(parent)&&isListBlock(parent)&&'blockChildren' in parent&&parent.blockChildren&&parent.children.length===1) {
+   Transforms.unwrapNodes(editor,{at:path})
+   Transforms.unsetNodes(editor,'blockChildren',{at:parentPath})
+  }
+ }
  if(level!==undefined) {
   const owner=Editor.above(editor,{at:path,match:n=>Element.isElement(n)&&n.type==='ordered-list-item'})
   if(owner) {

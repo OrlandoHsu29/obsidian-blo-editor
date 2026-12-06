@@ -243,6 +243,30 @@ test('pasting quoted content inside an ordinary quote keeps a single quote level
  assert.equal(Node.string(ind.children[0].children[1]),'nested-text');
 });
 
+test('wrapping a list item (including one converted from a numbered heading or with blockChildren) puts the list inside the quote',()=>{
+ // 1. Cancel heading inside an ordered-list-item(blockChildren: true) -> flattens and wraps whole list inside block-quote.
+ const e=fixture([{type:'ordered-list-item',depth:0,blockChildren:true,children:[{type:'heading',level:2,children:[{text:'拔掉充电线后'}]}]}]);
+ Transforms.select(e,Editor.start(e,[0,0]));
+ e.heading.convertHeading(2,true);
+ assert.equal(e.children[0].type,'ordered-list-item');
+ assert.equal(e.children[0].blockChildren,undefined,'single-paragraph container flattens back to a plain list item');
+ e.blockQuotePlugin.indent();
+ assert.equal(e.children[0].type,'block-quote');
+ assert.equal(e.children[0].children[0].type,'ordered-list-item');
+ assert.equal(Node.string(e.children[0]),'拔掉充电线后');
+
+ // 2. A multi-block container list item also wraps the outer list item inside block-quote, never inner paragraphs.
+ const multi=fixture([{type:'ordered-list-item',depth:0,blockChildren:true,children:[p('line 1'),p('line 2')]}]);
+ Transforms.select(multi,Editor.start(multi,[0,0]));
+ multi.blockQuotePlugin.indent();
+ assert.equal(multi.children[0].type,'block-quote');
+ assert.equal(multi.children[0].children[0].type,'ordered-list-item');
+ assert.equal(multi.children[0].children[0].children.some(n=>n.type==='block-quote'),false);
+ multi.blockQuotePlugin.outdent();
+ assert.equal(multi.children[0].type,'ordered-list-item');
+ assert.equal(multi.children[0].children.length,2);
+});
+
 test('Backspace removes an empty quoted list marker without moving the quote bar or the previous item',()=>{
  for(const blockChildren of [false,true]) {
   const e=fixture([{type:'block-quote',children:[

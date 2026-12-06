@@ -162,15 +162,19 @@ export const BlockQuotePlugin = createPlugin<BlockQuotePluginCustomTypes>(
           Transforms.wrapNodes(
             editor,
             { type: "block-quote", ...(minDepth > 0 ? { __blockDepth: minDepth } : {}), children: [] },
-            { match: matchBlockQuoteSafe }
+            { match: matchBlockQuoteSafe, mode: 'highest' }
           )
         })
       },
       outdent: () => {
         if (!editor.selection) return
+        const isDirectQuoteChild = (node: Node, path: number[]) =>
+          matchBlockQuoteSafe(node) && path.length > 1 &&
+          Element.isElement(Node.parent(editor, path)) && Node.parent(editor, path).type === 'block-quote'
         withHistoryBatch(editor, () => {
           const entries = [...Editor.nodes(editor, {
-            match: (node, path) => matchBlockQuoteSafe(node) && path.length > 1,
+            match: isDirectQuoteChild,
+            mode: 'highest',
           })]
           for (const [node, path] of entries) {
             if (!Element.isElement(node)) continue
@@ -188,7 +192,8 @@ export const BlockQuotePlugin = createPlugin<BlockQuotePluginCustomTypes>(
             }
           }
           Transforms.liftNodes(editor, {
-            match: (node, path) => matchBlockQuoteSafe(node) && path.length > 1,
+            match: isDirectQuoteChild,
+            mode: 'highest',
           })
         })
       },

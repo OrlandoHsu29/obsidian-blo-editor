@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef } from 'react'
 import type { TableElement } from '../types'
 import { createTableMeasure, fitTableWidth, runTableFit } from './table-fit'
 import { observeViewportScroll, VIEWPORT_IDLE_MS } from '../../../viewport-work'
-import { observeDocumentFonts, observeDocumentPointerUp, observeElementIntersection, observeElementResize, observeWindowResize } from '../../../shared-observers'
+import { isViewportResizing, observeDocumentFonts, observeDocumentPointerUp, observeElementIntersection, observeElementResize, observeResizeSettled, observeWindowResize, RESIZE_SETTLE_MS } from '../../../shared-observers'
 
-const RESIZE_IDLE_MS = 120
+const RESIZE_IDLE_MS = RESIZE_SETTLE_MS
 
 /** Keep Slate's table mounted; only the temporary measurement copy is resized. */
 export function useTableOverflow(element: TableElement) {
@@ -89,6 +89,7 @@ export function useTableOverflow(element: TableElement) {
     const start = () => {
       timer = 0
       if (disposed || !near || !host.isConnected) return
+      if (isViewportResizing(doc)) { schedule(RESIZE_IDLE_MS); return }
       const idle = Math.max(resizeUntil, scrollDeadline() + (priority > 0 ? VIEWPORT_IDLE_MS : 0))
       const wait = idle - win.performance.now()
       if (wait > 0) { schedule(wait); return }
@@ -127,16 +128,21 @@ export function useTableOverflow(element: TableElement) {
     refresh.current = () => { dirty = true; stopFit(); schedule(120) }
     // Reserve a simple box before the first paint; pre-fit before it is on screen.
     mask()
-    const onResize = () => {
-      const width = host.clientWidth
+    const onResize = (entry?: ResizeObserverEntry) => {
+      // Read the ResizeObserver entry's width when available to avoid forcing
+      // synchronous reflows across every table during a shared observer pass.
+      const width = entry?.target === host && entry.contentRect
+        ? Math.round(entry.contentRect.width)
+        : host.clientWidth
       // A skipped ancestor can report zero while the cached table is unchanged.
       if (width <= 0) return
       if (width !== observedWidth) {
         const initial = observedWidth === 0 && !ready
         observedWidth = width
         if (initial) schedule(0)
+        else if (!near) { dirty = true; stopFit() }
         else { resizeUntil = win.performance.now() + RESIZE_IDLE_MS; stopFit(); mask(); schedule(RESIZE_IDLE_MS) }
-      } else if (ready && !pending()) {
+      } else if (ready && near && !pending()) {
         if (table.offsetWidth !== lastTableWidth) schedule(120)
         else {
           // Image loads can change row heights without invalidating column fit.
@@ -186,6 +192,9 @@ export function useTableOverflow(element: TableElement) {
     scroll.addEventListener('pointerleave', leaveScrollbar)
     const stopPointerUp = observeDocumentPointerUp(doc, release)
     const stopWindowResize = observeWindowResize(doc, windowResized)
+    const stopResizeSettled = observeResizeSettled(doc, () => {
+      if (near && pending()) { resizeUntil = 0; schedule(0) }
+    })
     const stopFonts = observeDocumentFonts(doc, refresh.current)
     return () => {
       disposed = true; refresh.current = () => {}
@@ -193,7 +202,7 @@ export function useTableOverflow(element: TableElement) {
       stopHostResize(); stopTableResize(); stopIntersection(); viewportScroll?.dispose()
       scroll.removeEventListener('scroll', horizontalScroll)
       scroll.removeEventListener('pointermove', hoverScrollbar); scroll.removeEventListener('pointerleave', leaveScrollbar)
-      stopPointerUp(); stopFonts(); stopWindowResize()
+      stopPointerUp(); stopFonts(); stopWindowResize(); stopResizeSettled()
       finish()
     }
   }, [])

@@ -14,7 +14,7 @@ loaded._compile(buildSync({stdin:{contents:`
  import {BlockStructurePlugin} from './src/blocks/plugin';
  export const withBlocks=createWithSink([BlockStructurePlugin.fn]);
  `,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-history'],write:false}).outputFiles[0].text,'block-reference.cjs');
-const {parse,serialize,ensureBlockId,uniquePastedBlockIds,withBlocks,setListBlock}=loaded.exports;
+const {parse,serialize,ensureBlockId,uniquePastedBlockIds,blockLinkAlias,withBlocks,setListBlock}=loaded.exports;
 const p=text=>({type:'paragraph',children:[{text}]});
 function fixture(nodes){const base=withHistory(createEditor());base.wysimark={readOnly:false};const editor=withBlocks(base,{});editor.children=nodes;return editor}
 const types=()=>[
@@ -99,4 +99,20 @@ test('changing paragraph/list/numbered-heading styles keeps exactly one block ID
 test('an emptied referenced paragraph cannot accidentally assign its ID to the preceding block',()=>{
  const restored=parse(serialize([p('Previous'),{...p(''),__blockId:'empty'}]));
  assert(restored.every(node=>!node.__blockId));
+});
+
+test('blockLinkAlias formats truncated text previews, image filenames, and skips unnamed structural blocks',()=>{
+ // Short text keeps full text without ellipsis.
+ assert.equal(blockLinkAlias('电源系统搭建',p('边充边用说明')),'电源系统搭建 > 边充边用说明');
+ // Long text truncates to max length + ellipsis instead of raw block ID.
+ assert.equal(blockLinkAlias('电源系统搭建',p('边充边用时，系统电流会混进充电电流里')),'电源系统搭建 > 边充边用时，系统电流会混…');
+ // Quotes and list items also produce clean text previews.
+ assert.equal(blockLinkAlias('电源系统搭建',{type:'block-quote',children:[p('这是一段比较长的引用提示内容用来测试截断')]}),'电源系统搭建 > 这是一段比较长的引用提示…');
+ // Images use clean filename (stripping 20-char SHA hash prefix).
+ assert.equal(blockLinkAlias('电源系统搭建',{type:'image-block',url:'附件/0123456789abcdef0123-电路框图.png',children:[{text:''}]}),'电源系统搭建 > 电路框图.png');
+ assert.equal(blockLinkAlias('电源系统搭建',{type:'image-block',url:'wysimark:wiki-embed:%E5%8E%9F%E7%90%86%E5%9B%BE.png',children:[{text:''}]}),'电源系统搭建 > 原理图.png');
+ // Tables, code blocks, display math stay undefined (default link format).
+ assert.equal(blockLinkAlias('电源系统搭建',{type:'table',columns:[{align:'left'}],children:[]}),undefined);
+ assert.equal(blockLinkAlias('电源系统搭建',{type:'code-block',language:'ts',children:[{type:'code-block-line',children:[{text:'const x = 1'}]}]}),undefined);
+ assert.equal(blockLinkAlias('电源系统搭建',{type:'math-block',latex:'E=mc^2',children:[{text:''}]}),undefined);
 });

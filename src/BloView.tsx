@@ -35,7 +35,7 @@ import { downloadAttachment } from './remote-attachments';
 import { NoteExportModal } from './note-export/modal';
 import { CacheProvider } from '@emotion/react';
 import { MermaidPreview } from './MermaidPreview';
-import { ensureBlockId } from './blocks/block-reference';
+import { blockLinkAlias, ensureBlockId } from './blocks/block-reference';
 import { PresentationMode } from './presentation/presentation-mode';
 import { capturePresentationScroll, restorePresentationScroll } from './presentation/restore-scroll';
 import { WikiImageWithControls } from './wysimark/image-plugin/render-element/image-with-controls';
@@ -544,7 +544,8 @@ export class BloView extends FileView {
       await this.saveFile();
       if (this.currentFile !== file || this.editor !== editor ||
         !Array.from(Node.elements(editor)).some(([node]) => node.__blockId === id)) throw new Error('Source block changed');
-      const link = this.app.fileManager.generateMarkdownLink(file, '', `#^${id}`);
+      const alias = blockLinkAlias(file.basename, element);
+      const link = this.app.fileManager.generateMarkdownLink(file, '', `#^${id}`, alias);
       await this.contentEl.ownerDocument.defaultView!.navigator.clipboard.writeText(link);
     };
     editor.wysimark.openSearch = replace => this.showSearch(replace);

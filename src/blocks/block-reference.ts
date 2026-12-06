@@ -3,6 +3,9 @@ import type { Descendant } from 'slate'
 import { customAlphabet } from 'nanoid'
 import { isEditorSpacer, isListBlock, rootCache } from './model'
 import { withHistoryBatch } from '../wysimark/utils/with-history-batch'
+import { isWikiEmbedUrl, wikiEmbedSpecFromUrl, wikiLinkTarget } from '../wysimark/convert/obsidian-links'
+
+const MAX_BLOCK_LINK_TEXT = 12
 
 const randomId = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', 10)
 export const validBlockId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9-]+$/.test(value)
@@ -54,4 +57,62 @@ export function uniquePastedBlockIds(editor: Editor, fragment: Descendant[]): De
     return copy
   }
   return fragment.map(visit)
+}
+
+function cleanAliasSegment(value: string): string {
+  return value.replace(/[|\]]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function imageBlockName(node: Element): string | undefined {
+  if (node.type === 'image-block' || node.type === 'image-inline') {
+    const rawAlt = typeof node.alt === 'string' ? node.alt.trim() : ''
+    let name = rawAlt.includes('/') ? rawAlt.split('/').pop() ?? rawAlt : rawAlt
+    if (!name && typeof node.url === 'string' && node.url && !node.url.startsWith('data:')) {
+      const target = isWikiEmbedUrl(node.url) ? wikiLinkTarget(wikiEmbedSpecFromUrl(node.url)) : node.url
+      name = target.split('#')[0].split('/').pop() ?? ''
+      try { name = decodeURIComponent(name) } catch { /* Keep literal filename. */ }
+    }
+    name = cleanAliasSegment(name.replace(/^[0-9a-f]{20}-/i, ''))
+    return name || undefined
+  }
+  for (const child of node.children) {
+    if (Element.isElement(child)) {
+      const found = imageBlockName(child)
+      if (found) return found
+    }
+  }
+  return undefined
+}
+
+function readableBlockText(node: Node): string {
+  if (!Element.isElement(node)) return 'text' in node ? node.text : ''
+  if (node.type === 'math-inline') return node.latex
+  if (node.type === 'image-block' || node.type === 'image-inline' || node.type === 'image-row-caret') return ''
+  return node.children.map(readableBlockText).join('')
+}
+
+/**
+ * Build a readable display alias (`Note > preview…` or `Note > image.png`) for
+ * copied block links instead of exposing raw `^blo-...` IDs. Unnamed structural
+ * components (tables, code blocks, etc.) return `undefined` to keep default.
+ */
+export function blockLinkAlias(noteTitle: string, element: Element): string | undefined {
+  const title = cleanAliasSegment(noteTitle)
+  if (!title) return undefined
+  if (element.type === 'table' || element.type === 'code-block' || element.type === 'math-block' ||
+    element.type === 'html-block' || element.type === 'horizontal-rule') {
+    return undefined
+  }
+  if (element.type === 'image-block' || element.type === 'image-row') {
+    const name = imageBlockName(element)
+    return name ? `${title} > ${name}` : undefined
+  }
+  const text = cleanAliasSegment(readableBlockText(element))
+  if (text) {
+    const chars = Array.from(text)
+    const preview = chars.length > MAX_BLOCK_LINK_TEXT ? `${chars.slice(0, MAX_BLOCK_LINK_TEXT).join('')}…` : text
+    return `${title} > ${preview}`
+  }
+  const imageName = imageBlockName(element)
+  return imageName ? `${title} > ${imageName}` : undefined
 }

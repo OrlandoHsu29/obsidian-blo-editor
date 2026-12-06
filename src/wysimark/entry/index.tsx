@@ -137,7 +137,7 @@ export function Editable({
         onChangeRef.current(changed)
       },
       throttleInMs,
-      { leading: false, trailing: true }
+      { leading: false, trailing: true, debounceIdle: true, maxWait: Math.max(throttleInMs * 4, 5000) },
     ),
     [editor, throttleInMs]
   )

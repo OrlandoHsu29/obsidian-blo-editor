@@ -10,10 +10,115 @@ import { useBlockToolbarPosition } from '../../use-reposition/hooks/use-block-to
 import { editorOverlayViewport } from '../../use-reposition/observe-anchored-overlay'
 import { structuredBlockBounds } from '../../../blocks/structured-block'
 import { caretRangeFromPointer, preservePointerSelectionClick, setPointerSelection, tableCellFromDragPoint, tableCellFromPointer } from '../../../blocks/pointer-selection'
+import { isDomElement } from '../../../dom-guards'
 import { TableContext } from './table-context'
 
 type Position = { left: number; top: number }
 type Insertion = Position & { axis: 'row' | 'column'; index: number }
+
+type TableSession = {
+  down: (event: MouseEvent) => void
+  move: (event: MouseEvent) => void
+  up: (event: MouseEvent) => void
+  synchronize: () => void
+  dismiss: () => void
+  composition: () => void
+  isActive: () => boolean
+  containsExternal: (target: globalThis.Node | null) => boolean
+}
+
+type TableHub = {
+  tables: Map<HTMLTableElement, TableSession>
+  active: TableSession | null
+  detach: () => void
+}
+
+const tableHubs = new WeakMap<Document, TableHub>()
+
+/** Share one document-level listener set across every mounted table. */
+function registerTableSession(doc: Document, table: HTMLTableElement, session: TableSession) {
+  let hub = tableHubs.get(doc)
+  if (!hub) {
+    const win = doc.defaultView!
+    const tables = new Map<HTMLTableElement, TableSession>()
+    const state: TableHub = { tables, active: null, detach: () => {} }
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as globalThis.Node | null
+      const tableEl = isDomElement(target) ? target.closest('table') : null
+      const hit = tableEl ? tables.get(tableEl as HTMLTableElement) : undefined
+      if (state.active && state.active !== hit) {
+        if (state.active.containsExternal(target)) return
+        state.active.down(event)
+        if (!state.active.isActive()) state.active = null
+      }
+      if (hit) {
+        hit.down(event)
+        if (hit.isActive()) state.active = hit
+      }
+    }
+    const onMove = (event: MouseEvent) => {
+      const active = state.active
+      if (!active) return
+      active.move(event)
+      if (!active.isActive()) state.active = null
+    }
+    const onUp = (event: MouseEvent) => {
+      const active = state.active
+      if (!active) return
+      active.up(event)
+      if (!active.isActive()) state.active = null
+    }
+    const onSelectionChange = () => {
+      state.active?.synchronize()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !state.active) return
+      state.active.dismiss()
+      if (!state.active.isActive()) state.active = null
+    }
+    const onResize = () => {
+      if (!state.active) return
+      state.active.dismiss()
+      if (!state.active.isActive()) state.active = null
+    }
+    const onComposition = () => {
+      if (state.active) { state.active.composition(); return }
+      for (const item of tables.values()) item.composition()
+    }
+    doc.addEventListener('compositionstart', onComposition, true)
+    doc.addEventListener('mousedown', onDown, true)
+    doc.addEventListener('mousemove', onMove, true)
+    doc.addEventListener('mouseup', onUp)
+    doc.addEventListener('selectionchange', onSelectionChange)
+    doc.addEventListener('keydown', onKeyDown, true)
+    win.addEventListener('resize', onResize)
+    state.detach = () => {
+      doc.removeEventListener('compositionstart', onComposition, true)
+      doc.removeEventListener('mousedown', onDown, true)
+      doc.removeEventListener('mousemove', onMove, true)
+      doc.removeEventListener('mouseup', onUp)
+      doc.removeEventListener('selectionchange', onSelectionChange)
+      doc.removeEventListener('keydown', onKeyDown, true)
+      win.removeEventListener('resize', onResize)
+    }
+    tableHubs.set(doc, state)
+    hub = state
+  }
+  hub.tables.set(table, session)
+  return {
+    activate: () => { if (hub) hub.active = session },
+    dispose: () => {
+      const current = tableHubs.get(doc)
+      if (!current) return
+      current.tables.delete(table)
+      if (current.active === session) current.active = null
+      if (!current.tables.size) {
+        current.detach()
+        tableHubs.delete(doc)
+      }
+    },
+  }
+}
 
 /** Single clicks select cells; explicit editing restores native text selection. */
 export function TableInteractions({ element, readOnly, active }: { element: TableElement; readOnly: boolean; active: boolean }) {
@@ -294,6 +399,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
         watchingScroll = true
         doc.addEventListener('scroll', hideInsertions, { capture: true, passive: true })
       }
+      activateHub()
       hoverTimer = win.setTimeout(() => { hoverTimer = undefined; showingInsertions = true; setInsertions(next) }, 220)
     }
     const flushEditingMove = () => {
@@ -356,31 +462,29 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       origin = undefined; snapped = undefined
     }
     const dismiss = hideInsertions
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss() }
+    let activateHub = () => {}
+    const hubRegistration = registerTableSession(doc, table, {
+      down,
+      move,
+      up,
+      synchronize,
+      dismiss,
+      composition,
+      isActive: () => !!(editingCell || origin || snapped || showingInsertions || hoverTimer !== undefined || leaveTimer !== undefined),
+      containsExternal: target => !!target && (!!menuRef.current?.contains(target) || !!insertRef.current?.contains(target)),
+    })
+    activateHub = hubRegistration.activate
     table.addEventListener('mousemove', hover)
     table.addEventListener('click',click,true)
     table.addEventListener('dblclick', dblclick, true)
-    doc.addEventListener('compositionstart',composition,true)
-    doc.addEventListener('mousedown', down, true)
-    doc.addEventListener('mousemove', move, true)
-    doc.addEventListener('mouseup', up)
-    doc.addEventListener('selectionchange', synchronize)
-    doc.addEventListener('keydown', key, true)
-    win.addEventListener('resize', dismiss)
     return () => {
       endEditingDrag()
       win.clearTimeout(hoverTimer); win.clearTimeout(leaveTimer)
       table.removeEventListener('mousemove', hover)
       table.removeEventListener('click',click,true)
       table.removeEventListener('dblclick', dblclick, true)
-      doc.removeEventListener('compositionstart',composition,true)
-      doc.removeEventListener('mousedown', down, true)
-      doc.removeEventListener('mousemove', move, true)
-      doc.removeEventListener('mouseup', up)
-      doc.removeEventListener('selectionchange', synchronize)
-      doc.removeEventListener('keydown', key, true)
+      hubRegistration.dispose()
       stopWatchingScroll()
-      win.removeEventListener('resize', dismiss)
     }
   }, [editor, element, readOnly])
 

@@ -5,6 +5,7 @@ import { isEditorSpacer } from './model'
 import type { BlockDragGroup } from './model'
 import { useBlockSelection } from './use-block-selection'
 import { structuredBlockContent } from './structured-block'
+import { observeElementResize } from '../shared-observers'
 
 function measureBlockHighlight(root:HTMLElement) {
     const content=root.querySelector<HTMLElement>('[data-slate-node="element"]')??root
@@ -69,8 +70,8 @@ export function BlockHighlight({element}:{element:Element}) {
     root.setAttribute('data-block-selected','true')
     const place=()=>measureBlockHighlight(root)
     place()
-    const observer=new root.ownerDocument.defaultView!.ResizeObserver(place);observer.observe(root)
-    return()=>{observer.disconnect();root.removeAttribute('data-block-selected');clearBlockHighlight(root)}
+    const stopResize=observeElementResize(root,place)
+    return()=>{stopResize();root.removeAttribute('data-block-selected');clearBlockHighlight(root)}
   },[element,selected,readOnly])
   return <span ref={highlightRef} className="wysimark-block-highlight" contentEditable={false} aria-hidden="true" />
 }

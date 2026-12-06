@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import type { TableElement } from '../types'
 import { createTableMeasure, fitTableWidth, runTableFit } from './table-fit'
 import { observeViewportScroll, VIEWPORT_IDLE_MS } from '../../../viewport-work'
+import { observeDocumentFonts, observeDocumentPointerUp, observeElementIntersection, observeElementResize, observeWindowResize } from '../../../shared-observers'
 
 const RESIZE_IDLE_MS = 120
 
@@ -13,7 +14,17 @@ export function useTableOverflow(element: TableElement) {
   useLayoutEffect(() => {
     const host = frame.current!, scroll = host.querySelector<HTMLElement>('.blo-table-scroll')!
     const table = scroll.querySelector('table')!, doc = host.ownerDocument, win = doc.defaultView!
+    const blockRoot = host.closest<HTMLElement>('[data-wysimark-block]')
     const scroller = host.closest<HTMLElement>('.wysimark-editor-container')
+    const setTableLayout = (value?: string) => {
+      if (value) { host.dataset.tableLayout = value; blockRoot?.setAttribute?.('data-table-layout', value) }
+      else { delete host.dataset.tableLayout; blockRoot?.removeAttribute?.('data-table-layout') }
+    }
+    const setTableOverflow = (overflow: boolean) => {
+      host.dataset.overflow = String(overflow)
+      if (overflow) blockRoot?.setAttribute?.('data-table-overflow', 'true')
+      else blockRoot?.removeAttribute?.('data-table-overflow')
+    }
     const viewportScroll = scroller && observeViewportScroll(scroller)
     let near = false, dirty = true, ready = false, disposed = false
     let lastWidth = 0, lastHeight = 0, lastTableWidth = 0, lastFrameHeight = 0, observedWidth = 0
@@ -43,7 +54,7 @@ export function useTableOverflow(element: TableElement) {
     const stopFit = () => { cancelFit?.(); cancelFit = undefined; measurement?.dispose(); measurement = undefined }
     const finish = () => {
       win.clearTimeout(settling); settling = 0
-      delete host.dataset.tableLayout; delete host.dataset.tablePlaceholder
+      setTableLayout(undefined); delete host.dataset.tablePlaceholder
       host.style.removeProperty('--blo-table-hold-height')
       host.removeAttribute('aria-busy')
     }
@@ -54,17 +65,17 @@ export function useTableOverflow(element: TableElement) {
       host.style.setProperty('--blo-table-hold-height', `${height}px`)
       // Keep wrapping stable while the surrounding viewport is being resized.
       if (ready) host.style.setProperty('--blo-table-width', `${lastTableWidth}px`)
-      host.dataset.tablePlaceholder = 'true'; host.dataset.tableLayout = 'pending'
+      host.dataset.tablePlaceholder = 'true'; setTableLayout('pending')
       host.setAttribute('aria-busy', 'true')
     }
     const publish = (width: number | undefined) => {
         const horizontal = scroll.scrollLeft
         const height = pending() ? parseFloat(host.style.getPropertyValue('--blo-table-hold-height')) : host.offsetHeight
         host.style.setProperty('--blo-table-hold-height', `${height}px`)
-        host.dataset.tableLayout = 'settling'
+        setTableLayout('settling')
         // Establish the old height before publishing the final width and height.
         void host.offsetHeight
-        host.dataset.overflow = String(width !== undefined)
+        setTableOverflow(width !== undefined)
         if (width === undefined) host.style.removeProperty('--blo-table-width')
         else host.style.setProperty('--blo-table-width', `${width}px`)
         lastFrameHeight = scroll.offsetHeight
@@ -116,7 +127,7 @@ export function useTableOverflow(element: TableElement) {
     refresh.current = () => { dirty = true; stopFit(); schedule(120) }
     // Reserve a simple box before the first paint; pre-fit before it is on screen.
     mask()
-    const resize = new win.ResizeObserver(() => {
+    const onResize = () => {
       const width = host.clientWidth
       // A skipped ancestor can report zero while the cached table is unchanged.
       if (width <= 0) return
@@ -139,10 +150,10 @@ export function useTableOverflow(element: TableElement) {
           }
         }
       }
-    })
-    resize.observe(host); resize.observe(table)
-    const intersection = new win.IntersectionObserver(entries => {
-      const entry = entries[0]
+    }
+    const stopHostResize = observeElementResize(host, onResize, doc)
+    const stopTableResize = observeElementResize(table, onResize, doc)
+    const stopIntersection = observeElementIntersection(host, scroller, '1000px', entry => {
       near = entry.isIntersecting
       if (entry.rootBounds) {
         // rootBounds includes our 1000px prefetch margin; rank against the
@@ -152,8 +163,7 @@ export function useTableOverflow(element: TableElement) {
       }
       if (near) schedule(0)
       else { win.clearTimeout(timer); timer = 0; stopFit() }
-    }, { root: scroller, rootMargin: '1000px' })
-    intersection.observe(host)
+    })
     const windowResized = () => {
       // Height-only changes do not invalidate column widths. The host observer
       // still catches width changes caused by sidebars or scrollbars.
@@ -174,17 +184,16 @@ export function useTableOverflow(element: TableElement) {
     scroll.addEventListener('scroll', horizontalScroll, { passive: true })
     scroll.addEventListener('pointermove', hoverScrollbar, { passive: true })
     scroll.addEventListener('pointerleave', leaveScrollbar)
-    doc.addEventListener('pointerup', release, true)
-    win.addEventListener('resize', windowResized)
-    doc.fonts?.addEventListener('loadingdone', refresh.current)
-    const fontChanged = refresh.current
+    const stopPointerUp = observeDocumentPointerUp(doc, release)
+    const stopWindowResize = observeWindowResize(doc, windowResized)
+    const stopFonts = observeDocumentFonts(doc, refresh.current)
     return () => {
       disposed = true; refresh.current = () => {}
       win.clearTimeout(timer); win.clearTimeout(settling); stopFit()
-      resize.disconnect(); intersection.disconnect(); viewportScroll?.dispose(); scroll.removeEventListener('scroll', horizontalScroll)
+      stopHostResize(); stopTableResize(); stopIntersection(); viewportScroll?.dispose()
+      scroll.removeEventListener('scroll', horizontalScroll)
       scroll.removeEventListener('pointermove', hoverScrollbar); scroll.removeEventListener('pointerleave', leaveScrollbar)
-      doc.removeEventListener('pointerup', release, true); doc.fonts?.removeEventListener('loadingdone', fontChanged)
-      win.removeEventListener('resize', windowResized)
+      stopPointerUp(); stopFonts(); stopWindowResize()
       finish()
     }
   }, [])

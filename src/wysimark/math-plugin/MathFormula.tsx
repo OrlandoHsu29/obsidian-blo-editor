@@ -13,6 +13,7 @@ import { inlineStyleProps } from "../../blocks/typography"
 import { startPointerSelection } from "../../blocks/pointer-selection"
 import { getTableAxisSelection, isTableCellEditing, subscribeTableAxisSelection, tableCellSelection } from "../table-plugin/cell-selection"
 import { startMathInputDrag } from "./input-drag"
+import { observeElementResize, observeWindowResize } from "../../shared-observers"
 
 export function MathFormula({ element, attributes, children }: Omit<RenderElementProps, "element"> & { element: MathElement }) {
   const editor = useSlateStatic(), readOnly = useReadOnly(), selected = useSelected()
@@ -111,14 +112,12 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     }
     measure()
     const frame = requestAnimationFrame(measure)
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    const window = node.ownerDocument.defaultView
-    window?.addEventListener("resize", measure)
+    const stopResize = observeElementResize(node, measure)
+    const stopWinResize = observeWindowResize(node.ownerDocument, measure)
     return () => {
       cancelAnimationFrame(frame)
-      observer.disconnect()
-      window?.removeEventListener("resize", measure)
+      stopResize()
+      stopWinResize()
     }
   }, [decorated, display, element.latex])
 

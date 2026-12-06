@@ -19,7 +19,6 @@ export function Table({
   children,
 }: ConstrainedRenderElementProps<TableElement>) {
   const editor = useSlateStatic()
-  const frame = useTableOverflow(element)
   const isSelected = useSelected()
   const readOnly=useReadOnly()
   const blockSelected=useBlockSelection(element)
@@ -31,6 +30,7 @@ export function Table({
     return !Path.isAncestor(path,selection.anchor.path)||!Path.isAncestor(path,selection.focus.path)
   },[editor,element]))
   const controlsActive=!readOnly&&!crossBlockSelection&&(isSelected||blockSelected)
+  const frame = useTableOverflow(element, controlsActive)
   const [deletePreview,setDeletePreview]=useState<TableDeletePreview>(null)
   const axis=useSyncExternalStore(useCallback(listener=>subscribeTableAxisSelection(editor,listener),[editor]),
     useCallback(()=>getTableAxisSelection(editor),[editor]))
@@ -58,7 +58,7 @@ export function Table({
   }, [])
   return (
     <TableContext.Provider value={{ isSelected:isSelected&&!readOnly,controlsActive,blockSelected:blockSelected&&!readOnly,cells,headerRow:element.headerRow!==false,headerColumn:!!element.headerColumn,deletePreview:controlsActive?deletePreview:null,setDeletePreview }}>
-      <div ref={frame} className="blo-table-frame" data-block-selected={blockSelected&&!readOnly||undefined} data-scrollbar-active={isSelected||blockSelected||!!cells||undefined}>
+      <div ref={frame} className="blo-table-frame" data-header-column={element.headerColumn ? 'true' : undefined} data-controls-active={controlsActive || undefined} data-block-selected={blockSelected&&!readOnly||undefined} data-scrollbar-active={isSelected||blockSelected||!!cells||undefined}>
         <div className="blo-table-placeholder" aria-hidden="true" />
         <div className="blo-table-scroll">
           <$Table {...attributes} columns={element.columns} data-block-selected={blockSelected&&!readOnly||undefined} data-cell-selection={!readOnly&&!blockSelected&&!!cells||undefined}

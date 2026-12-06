@@ -385,7 +385,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       if (axis === 'column') next.push({ axis: 'column', index: target.cellIndex + (right ? 1 : 0),
         left: (right ? cell.right : cell.left) - 14, top: rect.top - 54 })
       else next.push({ axis: 'row', index: row.sectionRowIndex + (below ? 1 : 0),
-        left: rect.left - 54, top: (below ? cell.bottom : cell.top) - 14 })
+        left: button.left - 34, top: (below ? cell.bottom : cell.top) - 14 })
       for (const button of next) {
         button.left = Math.max(controlViewport.left + 4, Math.min(controlViewport.right - 32, button.left))
         button.top = Math.max(controlViewport.top + 4, Math.min(controlViewport.bottom - 32, button.top))

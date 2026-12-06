@@ -853,10 +853,12 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
   .blo-table-frame[data-table-layout],.blo-table-frame[data-table-layout] > .blo-table-scroll,.blo-table-frame[data-table-layout] > .blo-table-placeholder { transition:none; }
 }
 .wysimark-block[data-block-type="table"][data-table-overflow="true"] { --blo-table-top-gutter:22px; }
-.blo-table-frame[data-overflow="true"] .blo-table-scroll { width:calc(100% + 22px); margin-left:-22px; padding:var(--blo-table-top-gutter,22px) 0 0 22px; box-sizing:border-box; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:auto; cursor:default; }
+.blo-table-frame[data-overflow="true"] .blo-table-scroll { width:calc(100% + 22px); margin-left:-22px; padding:var(--blo-table-top-gutter,22px) 0 0 22px; box-sizing:border-box; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:auto; cursor:default; isolation:isolate; }
 .blo-table-frame[data-overflow="true"] table { cursor:text; }
-/* The handle gutter is visible at the start, but must never expose scrolled cells. */
-.blo-table-frame[data-overflow="true"][data-more-left="true"] .blo-table-scroll { clip-path:inset(0 0 0 22px); }
+/* The handle gutter is visible at the start, but must never expose scrolled cells.
+   When a sticky header column or active row handles occupy the gutter, their own
+   opaque backdrop masks scrolled cells so the row handles stay visible and clickable. */
+.blo-table-frame[data-overflow="true"][data-more-left="true"]:not([data-controls-active="true"]):is(:not([data-header-column="true"]),[data-sticky-header-disabled="true"]) .blo-table-scroll { clip-path:inset(0 0 0 22px); }
 .wysimark-container .blo-table-scroll::-webkit-scrollbar { height:9px; width:0; cursor:default; }
 .wysimark-container .blo-table-scroll::-webkit-scrollbar-track { margin-left:22px; background:transparent; cursor:default; }
 .wysimark-container .blo-table-scroll::-webkit-scrollbar-thumb { border:2px solid transparent; border-radius:6px; background:transparent; background-clip:content-box; cursor:default; }
@@ -874,8 +876,86 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 .blo-table-frame[data-overflow="true"][data-more-left="true"]::before,
 .blo-table-frame[data-overflow="true"][data-more-right="true"]::after { opacity:1; }
 @media (prefers-reduced-motion:reduce) {
-  .blo-table-frame::before,.blo-table-frame::after { transition:none; }
+  .blo-table-frame::before,.blo-table-frame::after,
+  .wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) td:first-of-type::after { transition:none; }
 }
+/* Pin the header column during horizontal overflow so row labels remain visible while scrolling right. */
+.blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"])::before { display:none; }
+.blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) .blo-table-scroll {
+  scroll-padding-left:calc(22px + var(--blo-table-sticky-width, 0px));
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) table {
+  border-collapse:separate;
+  border-spacing:0;
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) td {
+  border-top-width:0;
+  border-left-width:0;
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) tr:first-of-type > td {
+  border-top-width:1px;
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) td:first-of-type {
+  position:sticky;
+  left:0;
+  z-index:4;
+  border-left-width:1px;
+  background-clip:border-box;
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"][data-more-left="true"]:not([data-sticky-header-disabled="true"]) td:first-of-type {
+  /* Mask the entire 22px left gutter behind the row handles and seal any fractional-DPR slit. */
+  box-shadow:-26px 0 0 0 var(--background-primary);
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"][data-more-left="true"]:not([data-sticky-header-disabled="true"]) tr:first-of-type > td:first-of-type::before {
+  content:'';
+  position:absolute;
+  top:-23px;
+  left:-24px;
+  right:0;
+  height:23px;
+  background:var(--background-primary);
+  pointer-events:none;
+}
+/* Keep row handles pinned in the left gutter even for overflowing tables without a sticky header column. */
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-more-left="true"][data-controls-active="true"]:is(:not([data-header-column="true"]),[data-sticky-header-disabled="true"]) td:first-of-type {
+  z-index:4;
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-more-left="true"][data-controls-active="true"]:is(:not([data-header-column="true"]),[data-sticky-header-disabled="true"]) td:first-of-type > [data-table-axis="row"] {
+  z-index:6;
+  background:var(--background-primary);
+  box-shadow:-6px 0 0 0 var(--background-primary);
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-more-left="true"][data-controls-active="true"]:is(:not([data-header-column="true"]),[data-sticky-header-disabled="true"]) tr:first-of-type > td:first-of-type > [data-table-axis="row"]::before {
+  content:'';
+  position:absolute;
+  left:-6px;
+  top:-22px;
+  width:26px;
+  height:22px;
+  background:var(--background-primary);
+  pointer-events:none;
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) td:first-of-type:is(.--selected,[data-delete-preview="true"]) {
+  z-index:5;
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) table[data-cell-selection="true"] td:first-of-type.--selected[data-table-header="true"] {
+  background:linear-gradient(color-mix(in srgb,var(--interactive-accent) 16%,var(--text-selection)),color-mix(in srgb,var(--interactive-accent) 16%,var(--text-selection))),var(--background-secondary);
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) td:first-of-type::after {
+  content:'';
+  position:absolute;
+  pointer-events:none;
+  top:0;
+  bottom:-1px;
+  left:calc(100% + 1px);
+  width:18px;
+  opacity:0;
+  transition:opacity 180ms ease-out;
+  background:linear-gradient(to right,color-mix(in srgb,var(--blo-table-edge-color,var(--text-normal)) 18%,transparent) 0%,color-mix(in srgb,var(--blo-table-edge-color,var(--text-normal)) 17%,transparent) 18%,color-mix(in srgb,var(--blo-table-edge-color,var(--text-normal)) 12%,transparent) 40%,color-mix(in srgb,var(--blo-table-edge-color,var(--text-normal)) 5%,transparent) 65%,color-mix(in srgb,var(--blo-table-edge-color,var(--text-normal)) 1%,transparent) 85%,transparent 100%);
+}
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) tr:first-of-type > td:first-of-type::after { top:-1px; }
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) tr:last-of-type > td:first-of-type::after { bottom:0; }
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"][data-more-left="true"]:not([data-sticky-header-disabled="true"]) td:first-of-type::after { opacity:1; }
 .wysimark-container .wysimark-block[data-block-type="table"][data-table-overflow="true"] > button.wysimark-block-handle { top:0; }
 .wysimark-container .wysimark-block[data-block-type="table"] > button.wysimark-block-handle { left:-22px; top:-22px; transform:none; width:20px; height:20px; z-index:2; }
 .wysimark-editor [data-table-header="true"] { background:var(--background-secondary); font-weight:var(--font-bold,700); }

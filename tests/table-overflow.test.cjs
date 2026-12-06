@@ -170,3 +170,20 @@ test('a first fit already in progress pauses its probes while the note scrolls',
  for(let i=0;i<15;i++){e.listeners.get('scroll')({target:e.scroll});e.advance(20);e.frame();assert.equal(e.copies,1);assert.equal(e.host.dataset.tableLayout,'pending')}
  e.settle();assert.equal(e.fits,1);assert.equal(e.copies,0);assert.equal(e.host.dataset.tableLayout,undefined);e.cleanup();
 });
+
+test('sticky header column sets scroll padding width and disables when column leaves too little space',()=>{
+ const e=fixture();
+ e.table.rows=[{cells:[{offsetWidth:140}]}];
+ e.host.dataset.headerColumn='true';
+ e.enter(true);
+ assert.equal(e.host.dataset.stickyHeaderDisabled,undefined);
+ assert.equal(e.styles.get('--blo-table-sticky-width'),'140px');
+ // Narrow viewport where sticky column leaves <120px disables pinning so data columns stay readable.
+ e.width=240;e.resize();e.settle();
+ assert.equal(e.host.dataset.stickyHeaderDisabled,'true');
+ assert.equal(e.styles.has('--blo-table-sticky-width'),false);
+ // Toggling headerColumn off clears sticky state immediately.
+ delete e.host.dataset.headerColumn;e.render({...e.element,headerColumn:false});
+ assert.equal(e.host.dataset.stickyHeaderDisabled,undefined);
+ e.cleanup();
+});

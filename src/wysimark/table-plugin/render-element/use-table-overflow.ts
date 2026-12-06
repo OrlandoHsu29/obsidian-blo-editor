@@ -7,9 +7,11 @@ import { isViewportResizing, observeDocumentFonts, observeDocumentPointerUp, obs
 const RESIZE_IDLE_MS = RESIZE_SETTLE_MS
 
 /** Keep Slate's table mounted; only the temporary measurement copy is resized. */
-export function useTableOverflow(element: TableElement) {
+export function useTableOverflow(element: TableElement, controlsActive = false) {
   const frame = useRef<HTMLDivElement>(null)
   const refresh = useRef<() => void>(() => {})
+  const syncSticky = useRef<() => void>(() => {})
+  const syncRowHandles = useRef<() => void>(() => {})
   const previous = useRef(element)
   useLayoutEffect(() => {
     const host = frame.current!, scroll = host.querySelector<HTMLElement>('.blo-table-scroll')!
@@ -36,11 +38,44 @@ export function useTableOverflow(element: TableElement) {
     let measurement: ReturnType<typeof createTableMeasure> | undefined
     const pending = () => host.dataset.tableLayout === 'pending'
     const resized = () => host.clientWidth !== lastWidth || !pending() && (table.offsetHeight !== lastHeight || table.offsetWidth !== lastTableWidth)
+    const syncStickyHeader = () => {
+      if (host.dataset.overflow !== 'true' || host.dataset.headerColumn !== 'true') {
+        delete host.dataset.stickyHeaderDisabled
+        host.style.removeProperty('--blo-table-sticky-width')
+        return
+      }
+      const firstCell = (table.rows?.[0] as { cells?: ArrayLike<{ offsetWidth?: number }> } | undefined)?.cells?.[0]
+      const colWidth = firstCell?.offsetWidth ?? 0
+      const available = host.clientWidth
+      if (colWidth > 0 && available - colWidth < 120) {
+        host.dataset.stickyHeaderDisabled = 'true'
+        host.style.removeProperty('--blo-table-sticky-width')
+      } else {
+        delete host.dataset.stickyHeaderDisabled
+        if (colWidth > 0) host.style.setProperty('--blo-table-sticky-width', `${colWidth}px`)
+        else host.style.removeProperty('--blo-table-sticky-width')
+      }
+    }
+    const applyRowHandleOffset = () => {
+      const stickyActive = host.dataset.headerColumn === 'true' && host.dataset.stickyHeaderDisabled !== 'true'
+      const needsOffset = host.dataset.overflow === 'true' && host.dataset.controlsActive === 'true' && !stickyActive && scroll.scrollLeft > 2
+      const transform = needsOffset ? `translateX(${scroll.scrollLeft}px)` : ''
+      const handles = table.querySelectorAll?.<HTMLElement>('[data-table-axis="row"]')
+      if (!handles) return
+      for (const handle of handles) {
+        if (handle.style.transform !== transform) handle.style.transform = transform
+      }
+    }
     const hint = () => {
       if (pending()) return
       const left = String(scroll.scrollLeft > 2), right = String(scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft > 2)
       if (host.dataset.moreLeft !== left) host.dataset.moreLeft = left
       if (host.dataset.moreRight !== right) host.dataset.moreRight = right
+      // Never write an inherited CSS variable on host during scroll (it invalidates
+      // every cell & SVG inside the table). Only move the few row handles when needed.
+      if (host.dataset.controlsActive === 'true' && (host.dataset.headerColumn !== 'true' || host.dataset.stickyHeaderDisabled === 'true')) {
+        applyRowHandleOffset()
+      }
     }
     const hoverScrollbar = (event: PointerEvent) => {
       if (pending()) return
@@ -82,7 +117,7 @@ export function useTableOverflow(element: TableElement) {
         host.style.setProperty('--blo-table-hold-height', `${lastFrameHeight}px`)
         scroll.scrollLeft = horizontal
         lastWidth = observedWidth = host.clientWidth; lastHeight = table.offsetHeight; lastTableWidth = table.offsetWidth
-        fittedWidth = width; dirty = false; ready = true; hint()
+        fittedWidth = width; dirty = false; ready = true; syncStickyHeader(); hint()
         if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
         else settling = win.setTimeout(finish, 180)
     }
@@ -110,7 +145,7 @@ export function useTableOverflow(element: TableElement) {
           dirty = false
           lastWidth = observedWidth = host.clientWidth
           lastHeight = table.offsetHeight; lastTableWidth = table.offsetWidth; lastFrameHeight = scroll.offsetHeight
-          hint()
+          syncStickyHeader(); hint()
           return
         }
         publish(result.width)
@@ -126,6 +161,8 @@ export function useTableOverflow(element: TableElement) {
       if (!disposed && near) timer = win.setTimeout(start, delay)
     }
     refresh.current = () => { dirty = true; stopFit(); schedule(120) }
+    syncSticky.current = () => { syncStickyHeader(); applyRowHandleOffset() }
+    syncRowHandles.current = applyRowHandleOffset
     // Reserve a simple box before the first paint; pre-fit before it is on screen.
     mask()
     const onResize = (entry?: ResizeObserverEntry) => {
@@ -197,17 +234,23 @@ export function useTableOverflow(element: TableElement) {
     })
     const stopFonts = observeDocumentFonts(doc, refresh.current)
     return () => {
-      disposed = true; refresh.current = () => {}
+      disposed = true; refresh.current = () => {}; syncSticky.current = () => {}; syncRowHandles.current = () => {}
       win.clearTimeout(timer); win.clearTimeout(settling); stopFit()
       stopHostResize(); stopTableResize(); stopIntersection(); viewportScroll?.dispose()
       scroll.removeEventListener('scroll', horizontalScroll)
       scroll.removeEventListener('pointermove', hoverScrollbar); scroll.removeEventListener('pointerleave', leaveScrollbar)
       stopPointerUp(); stopFonts(); stopWindowResize(); stopResizeSettled()
+      delete host.dataset.stickyHeaderDisabled
+      host.style.removeProperty('--blo-table-sticky-width')
       finish()
     }
   }, [])
   useLayoutEffect(() => {
+    syncRowHandles.current()
+  }, [controlsActive])
+  useLayoutEffect(() => {
     const old = previous.current; previous.current = element
+    if (old.headerColumn !== element.headerColumn) syncSticky.current()
     if (old.children !== element.children || old.columns !== element.columns || old.headerRow !== element.headerRow || old.headerColumn !== element.headerColumn) refresh.current()
   }, [element])
   return frame

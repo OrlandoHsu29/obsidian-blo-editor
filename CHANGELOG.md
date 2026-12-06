@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.0 — 2026-12-06
+
+### 中文
+
+- 全局性能优化：优化 Slate 订阅与 `rootCache` 单块编辑快路径，合并文档级观察器与表格全局监听，自动保存改为系统空闲防抖；引入窗口/侧边栏缩放门控，缩放期间暂缓非关键布局测算、锚点解析与画板 SVG 重绘；列表折叠/展开改为零回流 GPU 渐隐/渐显动效，移除高频 `:has()` 选择器并将块句柄对齐改为按需计算。
+- 新增统一加载蒙版：打开或切换 Blo 笔记（含 Glimmer Memo 浮窗）以及进入/退出演示模式时提供平滑的主题适配加载过渡，避免长文档切换闪现源码或卡顿。
+- 演示模式激光笔轨迹全面对齐 Excalidraw（速度感知笔触粗细与平滑渐隐）。
+- 行内代码与行内公式共享连贯基线绘制机制，高亮、删除线和下划线可连续横跨行内代码而不中断。
+- 改进表格与公式交互：选中表格单元格应用高亮、样式与字体颜色时同步作用于格内行内公式；未进入编辑态的单元格单击优先选格而非触发公式；改进单元格内行内代码点击定位、双击选词与拖选；行内公式编辑框内拖选严格限制在输入框内。
+- 复制块链接时以可读正文前缀（自动截断省略）或图片名作为显示别名，替代原始块 ID。
+- 修复引用内粘贴普通引用展平、标题与有序列表转换、引用包裹整条列表项以及有序标题带选区回车拆分异常。
+
+### English
+
+- Major performance overhaul: reduce Slate re-renders and add a single-block `rootCache` fast-path; share document-level observers and consolidate table listeners into one hub; defer autosave serialization to idle debounce; add a document-wide resize gate that pauses non-essential layout probes, CSS anchor resolution, offscreen table work, and drawing SVG repaints during active resizing; switch list fold/expand to zero-reflow GPU fade transitions, remove costly `:has()` selectors, and align block handles on demand.
+- Add unified, theme-aware loading overlays when opening or switching Blo notes (workspace and Glimmer Memo) and when entering or exiting presentation mode.
+- Align presentation mode laser pointer trails with Excalidraw's velocity-aware tapered strokes and smooth fade-out.
+- Unify continuous highlight, underline, and strikethrough rendering across inline code and inline math so decorations never break at inline-code borders or margins.
+- Improve table and formula editing: apply cell-level marks, highlight, and text colors to inline formulas; select the cell first before activating formulas; refine inline-code caret placement, double-click word selection, and drag selection inside edited cells; keep drag selections confined inside inline math inputs.
+- Use readable truncated text previews or image filenames as display aliases when copying block links instead of raw block IDs.
+- Fix blockquote paste flattening, heading-list conversions, quote-wrapping whole list items, and numbered heading splits when pressing Enter with an expanded selection.
+
+
 ## 0.2.17 — 2026-12-04
 
 ### 中文

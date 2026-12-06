@@ -171,7 +171,7 @@ export function RootBlock({ element, children }: { element: Element; children: R
   const didDrag = useRef(false)
   const pendingDrag = useRef<{group:BlockDragGroup;start:()=>void;clear:()=>void}|null>(null)
   const alignHandle = useFirstLineAlignment(ref, '--wysimark-handle-center', true,
-    index !== undefined && !isEditorSpacer(element) && !foldHidden)
+    index !== undefined && !isEditorSpacer(element) && !foldHidden, element)
 
   useEffect(() => () => {
     menu.current?.hide()

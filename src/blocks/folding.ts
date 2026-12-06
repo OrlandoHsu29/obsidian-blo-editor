@@ -4,7 +4,7 @@ import { rootCache } from './model'
 import { withHistoryBatch } from '../wysimark/utils/with-history-batch'
 
 const foldTimers = new WeakMap<Document, number>()
-const FOLD_TRANSITION_MS = 230
+const FOLD_TRANSITION_MS = 200
 
 /** Mark the document during a fold animation so observers defer non-essential style writes. */
 export function markFoldTransition(doc: Document | null | undefined): void {

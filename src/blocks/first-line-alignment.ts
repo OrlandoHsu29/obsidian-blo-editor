@@ -46,9 +46,11 @@ export function createFirstLineAlignmentRegistry(doc:Document) {
   const request=()=>{if(pending.size&&!frame)frame=win.requestAnimationFrame(flush)}
   const schedule=(root:HTMLElement)=>{const target=targets.get(root);if(target)target.dirty=true;enqueue(root);request()}
   const align=(root:HTMLElement)=>{
-    const target=targets.get(root);if(!target?.dirty)return
+    const target=targets.get(root);if(!target)return
+    const width=root.clientWidth
+    if(!target.dirty&&(!width||target.width===width))return
     const value=measurements(root,{...target,visibleOnly:false})
-    if(value){target.dirty=false;if(root.style.getPropertyValue(target.variable)!==value)root.style.setProperty(target.variable,value)}
+    if(value){target.dirty=false;if(width)target.width=width;if(root.style.getPropertyValue(target.variable)!==value)root.style.setProperty(target.variable,value)}
   }
   const refresh=()=>targets.forEach((_target,root)=>schedule(root))
   const observer=new win.ResizeObserver(entries=>{
@@ -80,17 +82,17 @@ export function createFirstLineAlignmentRegistry(doc:Document) {
   // repeats the work and queues roots that are not visible.
   const attach=()=>{doc.fonts?.addEventListener('loadingdone',refresh)}
   const detach=()=>{doc.fonts?.removeEventListener('loadingdone',refresh);if(frame)win.cancelAnimationFrame(frame);frame=0;pending.clear()}
-  return {schedule,align,add:(root:HTMLElement,target:Target)=>{if(!targets.size)attach();target.inViewport=false;target.dirty=true;targets.set(root,target);observer.observe(root);visibility.observe(root);return()=>{observer.unobserve(root);visibility.unobserve(root);targets.delete(root);pending.delete(root);if(!targets.size)detach()}}}
+  return {schedule,align,add:(root:HTMLElement,target:Target)=>{if(!targets.size)attach();target.inViewport=false;target.dirty=true;targets.set(root,target);if(!target.visibleOnly)observer.observe(root);visibility.observe(root);return()=>{if(!target.visibleOnly)observer.unobserve(root);visibility.unobserve(root);targets.delete(root);pending.delete(root);if(!targets.size)detach()}}}
 }
 function registry(doc:Document) {
   let entry=documents.get(doc)
   if(!entry){entry=createFirstLineAlignmentRegistry(doc);documents.set(doc,entry)}
   return entry
 }
-export function useFirstLineAlignment(ref:RefObject<HTMLElement|null>,variable:string,visibleOnly=false,enabled=true) {
+export function useFirstLineAlignment(ref:RefObject<HTMLElement|null>,variable:string,visibleOnly=false,enabled=true,contentKey?:unknown) {
   const align=useCallback(()=>{const root=ref.current;if(enabled&&root)registry(root.ownerDocument).align(root)},[ref,enabled])
   useLayoutEffect(()=>{const root=ref.current;if(enabled&&root)return registry(root.ownerDocument).add(root,{variable,visibleOnly})},[ref,variable,visibleOnly,enabled])
   // Content can change without resizing its block, such as deleting an empty leaf.
-  useLayoutEffect(()=>{const root=ref.current;if(enabled&&root)registry(root.ownerDocument).schedule(root)})
+  useLayoutEffect(()=>{const root=ref.current;if(enabled&&root)registry(root.ownerDocument).schedule(root)},[ref,enabled,contentKey])
   return align
 }

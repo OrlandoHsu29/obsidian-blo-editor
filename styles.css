@@ -40,18 +40,21 @@
 .wysimark-container button.wysimark-block-fold:hover { color:var(--text-normal); }
 .wysimark-block-fold[aria-expanded="true"] svg { transform:rotate(90deg); }
 .wysimark-block-fold svg { transition:transform 140ms cubic-bezier(.2,.8,.2,1); }
-@supports (interpolate-size:allow-keywords) and (transition-behavior:allow-discrete) {
+@supports (transition-behavior:allow-discrete) {
+  /* Zero-reflow fold/expand: layout flips once instead of animating height per frame.
+     Expand: vertical guide line extends downward first (0ms), content fades in 40ms later.
+     Collapse: content fades out first (0ms), guide line retracts upward 35ms later,
+     then layout collapses cleanly in one discrete step at 145ms. */
   .wysimark-container .wysimark-block[data-block-fold-animated="true"]:not([data-block-fold-hidden="true"]) {
-    interpolate-size:allow-keywords; min-height:0; height:auto;
-    transition:height 160ms cubic-bezier(.2,.8,.2,1),margin-top 160ms cubic-bezier(.2,.8,.2,1),visibility 160ms,content-visibility 160ms allow-discrete;
+    min-height:0; height:auto;
   }
   .wysimark-container .wysimark-block[data-block-fold-animated="true"]:not([data-block-fold-hidden="true"]):not([data-block-drag-source="true"]) > :not(.wysimark-list-guides,.wysimark-block-handle,.wysimark-block-fold,.wysimark-drop-levels,.blo-image-drop-line) {
-    opacity:1;
-    transition:opacity 150ms ease 45ms;
+    opacity:1; transform:translateY(0);
+    transition:opacity 140ms ease-out 40ms,transform 140ms cubic-bezier(.2,.8,.2,1) 40ms;
   }
   .wysimark-container .wysimark-block[data-block-fold-animated="true"]:not([data-block-fold-hidden="true"]) > .wysimark-list-guides {
     transform-origin:top center; transform:scaleY(1); opacity:1;
-    transition:transform 140ms cubic-bezier(.2,.8,.2,1) 0ms,opacity 120ms ease 0ms;
+    transition:transform 135ms cubic-bezier(.2,.8,.2,1) 0ms,opacity 110ms ease-out 0ms;
   }
   /* Keep a zero-size box after folding so animation completion cannot remove
      residual layout space or trigger a second scroll-anchor adjustment. */
@@ -60,35 +63,31 @@
     visibility:hidden; content-visibility:hidden; overflow-x:visible; overflow-y:clip; pointer-events:none;
   }
   .wysimark-container .wysimark-block[data-block-fold-animated="true"][data-block-fold-hidden="true"] {
-    interpolate-size:allow-keywords;
-    transition:height 150ms cubic-bezier(.4,0,.2,1) 45ms,margin-top 150ms cubic-bezier(.4,0,.2,1) 45ms,visibility 195ms,content-visibility 195ms allow-discrete;
+    transition:height 145ms steps(1,end) allow-discrete,margin-top 145ms steps(1,end) allow-discrete,visibility 145ms steps(1,end),content-visibility 145ms steps(1,end) allow-discrete;
   }
   .wysimark-container .wysimark-block[data-block-fold-hidden="true"] > :not(.wysimark-list-guides,.wysimark-block-handle,.wysimark-block-fold,.wysimark-drop-levels,.blo-image-drop-line) {
     opacity:0;
   }
   .wysimark-container .wysimark-block[data-block-fold-animated="true"][data-block-fold-hidden="true"] > :not(.wysimark-list-guides,.wysimark-block-handle,.wysimark-block-fold,.wysimark-drop-levels,.blo-image-drop-line) {
-    opacity:0;
-    transition:opacity 105ms ease 0ms;
+    opacity:0; transform:translateY(-2px);
+    transition:opacity 95ms ease-out 0ms,transform 95ms ease-out 0ms;
   }
   .wysimark-container .wysimark-block[data-block-fold-hidden="true"] > .wysimark-list-guides {
     transform-origin:top center; transform:scaleY(0); opacity:0;
   }
   .wysimark-container .wysimark-block[data-block-fold-animated="true"][data-block-fold-hidden="true"] > .wysimark-list-guides {
     transform-origin:top center; transform:scaleY(0); opacity:0;
-    transition:transform 140ms cubic-bezier(.4,0,.2,1) 45ms,opacity 120ms ease 45ms;
+    transition:transform 110ms cubic-bezier(.4,0,.2,1) 35ms,opacity 100ms ease-out 35ms;
   }
   .blo-fold-transitioning .wysimark-block[data-block-fold-animated="true"] > :not(.wysimark-list-guides,.wysimark-block-handle,.wysimark-block-fold,.wysimark-drop-levels,.blo-image-drop-line) {
-    will-change:opacity;
+    will-change:opacity,transform;
   }
   .blo-fold-transitioning .wysimark-block[data-block-fold-animated="true"] > .wysimark-list-guides {
     will-change:transform,opacity;
   }
   @starting-style {
-    .wysimark-container .wysimark-block[data-block-fold-animated="true"]:not([data-block-fold-hidden="true"]) {
-      height:0; margin-top:0;
-    }
     .wysimark-container .wysimark-block[data-block-fold-animated="true"]:not([data-block-fold-hidden="true"]):not([data-block-drag-source="true"]) > :not(.wysimark-list-guides,.wysimark-block-handle,.wysimark-block-fold,.wysimark-drop-levels,.blo-image-drop-line) {
-      opacity:0;
+      opacity:0; transform:translateY(-4px);
     }
     .wysimark-container .wysimark-block[data-block-fold-animated="true"]:not([data-block-fold-hidden="true"]) > .wysimark-list-guides {
       transform:scaleY(0); opacity:0;
@@ -769,7 +768,7 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 
 /* Tables */
 .blo-table-frame { --blo-table-edge-color:var(--text-normal); position:relative; min-width:0; max-width:100%; }
-.blo-table-frame:has(table[data-block-selected="true"]) { --blo-table-edge-color:var(--interactive-accent); }
+.blo-table-frame[data-block-selected="true"] { --blo-table-edge-color:var(--interactive-accent); }
 .blo-table-scroll { min-width:0; }
 .blo-table-placeholder,.blo-drawing-preview { --blo-placeholder-line:color-mix(in srgb,var(--background-modifier-border) 45%,transparent); }
 .blo-table-placeholder { display:none; position:absolute; inset:0; border:1px solid var(--background-modifier-border); border-radius:0; background-color:var(--background-secondary); background-image:linear-gradient(to right,var(--blo-placeholder-line) 1px,transparent 1px),linear-gradient(to bottom,var(--blo-placeholder-line) 1px,transparent 1px); background-size:120px 44px; pointer-events:none; }
@@ -781,12 +780,12 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 .blo-table-frame[data-table-layout="pending"] > .blo-table-scroll { content-visibility:hidden; visibility:hidden; opacity:0; pointer-events:none; }
 .blo-table-frame[data-table-layout="settling"] > .blo-table-scroll { opacity:1; transition:opacity 140ms ease-out; }
 .blo-table-frame[data-table-layout="settling"] > .blo-table-placeholder { opacity:0; transition:opacity 140ms ease-out; }
-.wysimark-block[data-block-type="table"]:not([data-block-fold-animated="true"]):has(> .blo-table-frame[data-table-layout]) { transition:margin-top 160ms cubic-bezier(.2,.8,.2,1); }
+.wysimark-block[data-block-type="table"][data-table-layout]:not([data-block-fold-animated="true"]) { transition:margin-top 160ms cubic-bezier(.2,.8,.2,1); }
 .wysimark-container > .blo-table-measure { position:absolute !important; left:-100000px; top:0; height:auto; min-height:0; margin:0; padding:0; display:block; visibility:hidden; pointer-events:none; contain:layout style paint; }
 @media (prefers-reduced-motion:reduce) {
   .blo-table-frame[data-table-layout],.blo-table-frame[data-table-layout] > .blo-table-scroll,.blo-table-frame[data-table-layout] > .blo-table-placeholder { transition:none; }
 }
-.wysimark-block[data-block-type="table"]:has(> .blo-table-frame[data-overflow="true"]) { --blo-table-top-gutter:22px; }
+.wysimark-block[data-block-type="table"][data-table-overflow="true"] { --blo-table-top-gutter:22px; }
 .blo-table-frame[data-overflow="true"] .blo-table-scroll { width:calc(100% + 22px); margin-left:-22px; padding:var(--blo-table-top-gutter,22px) 0 0 22px; box-sizing:border-box; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:auto; cursor:default; }
 .blo-table-frame[data-overflow="true"] table { cursor:text; }
 /* The handle gutter is visible at the start, but must never expose scrolled cells. */
@@ -810,7 +809,7 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 @media (prefers-reduced-motion:reduce) {
   .blo-table-frame::before,.blo-table-frame::after { transition:none; }
 }
-.wysimark-container .wysimark-block[data-block-type="table"]:has(> .blo-table-frame[data-overflow="true"]) > button.wysimark-block-handle { top:0; }
+.wysimark-container .wysimark-block[data-block-type="table"][data-table-overflow="true"] > button.wysimark-block-handle { top:0; }
 .wysimark-container .wysimark-block[data-block-type="table"] > button.wysimark-block-handle { left:-22px; top:-22px; transform:none; width:20px; height:20px; z-index:2; }
 .wysimark-editor [data-table-header="true"] { background:var(--background-secondary); font-weight:var(--font-bold,700); }
 .wysimark-editor table[data-block-selected="true"] td[data-table-header="true"] { background:color-mix(in srgb,var(--interactive-accent) 32%,var(--background-secondary)); }
@@ -979,9 +978,9 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
   }
 
 .blo-drawing { position:relative; display:inline-block; width:fit-content; max-width:100%; box-sizing:border-box; border:1px solid var(--background-modifier-border); border-radius:8px; background:var(--background-primary); color:var(--text-normal); vertical-align:top; anchor-name:var(--blo-block-anchor); cursor:default; }
-.wysimark-editor :is(.wysimark-block,[data-slate-void="true"],[data-wysimark-embed-block]):has([data-blo-drawing]) { cursor:text; }
+.wysimark-editor :is([data-block-type="image-block"],[data-blo-image-item],[data-wysimark-embed-block]) { cursor:text; }
 .blo-drawing.is-selected { outline:2px solid var(--interactive-accent); outline-offset:-2px; }
-.wysimark-container .wysimark-block:is([data-block-type="code-block"],:has([data-blo-drawing]),:has([data-blo-image])) > button.wysimark-block-handle { position-anchor:var(--blo-block-anchor); left:calc(anchor(left) - 26px); top:anchor(top); transform:none; z-index:2; }
+.wysimark-container .wysimark-block:is([data-block-type="code-block"],[data-block-type="image-block"],[data-block-type="image-row"]) > button.wysimark-block-handle { position-anchor:var(--blo-block-anchor); left:calc(anchor(left) - 26px); top:anchor(top); transform:none; z-index:2; }
 .wysimark-editor [data-block-type="image-block"] [data-blo-image] { anchor-name:var(--blo-block-anchor); cursor:default; }
 .wysimark-container .wysimark-block[data-block-type="image-row"] > button.wysimark-block-handle { left:-26px; top:0; }
 .wysimark-editor [data-blo-image-row-track] { display:flex; align-items:flex-end; }
@@ -1002,9 +1001,8 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 .blo-image-drop-line-horizontal::before { left:0; }
 .blo-image-drop-line-horizontal::after { left:auto; right:0; }
 .blo-image-drop-line-fixed { position:fixed; z-index:var(--layer-menu,65); }
-.wysimark-editor [data-slate-void="true"]:has([data-blo-image],[data-blo-drawing],[data-blo-pdf]) { caret-color:transparent; }
-.wysimark-editor :is(.wysimark-block,[data-slate-void="true"]):has([data-blo-image]) { cursor:text; }
-.wysimark-editor [data-slate-void="true"]:has(.blo-drawing.is-selected) { caret-color:transparent; }
+.wysimark-editor :is([data-block-type="image-block"],[data-block-type="image-row"]) [data-slate-void="true"],
+.wysimark-editor [data-blo-image-item][data-slate-void="true"] { caret-color:transparent; }
 .blo-drawing-preview { border-radius:7px; overflow:hidden; cursor:default; }
 .blo-drawing-content { pointer-events:none; transition:opacity 180ms ease-out; }
 .blo-drawing[data-drawing-resizing] .blo-drawing-content { display:none; }

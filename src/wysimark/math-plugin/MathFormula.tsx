@@ -13,7 +13,7 @@ import { inlineStyleProps } from "../../blocks/typography"
 import { startPointerSelection } from "../../blocks/pointer-selection"
 import { getTableAxisSelection, isTableCellEditing, subscribeTableAxisSelection, tableCellSelection } from "../table-plugin/cell-selection"
 import { startMathInputDrag } from "./input-drag"
-import { observeElementResize, observeWindowResize } from "../../shared-observers"
+import { useContinuousInlineMarks } from "../utils/continuous-inline-marks"
 
 export function MathFormula({ element, attributes, children }: Omit<RenderElementProps, "element"> & { element: MathElement }) {
   const editor = useSlateStatic(), readOnly = useReadOnly(), selected = useSelected()
@@ -79,47 +79,7 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     return () => { cancelled = true; target.replaceChildren() }
   }, [element.latex, display, editing])
 
-  /**
-   * Underline, strikethrough and highlight have to line up with the surrounding
-   * text, so measure the text baseline and text band once and hand them to CSS.
-   */
-  useLayoutEffect(() => {
-    const node = wrapper.current
-    if (!decorated || display || !node) return
-    const measure = () => {
-      if (!node.isConnected) return
-      const box = node.getBoundingClientRect()
-      if (!box.width || !box.height) return
-      const document = node.ownerDocument
-      // A zero-size inline block rests on the text baseline; a zero-width glyph
-      // in the inherited font spans exactly the text highlight band.
-      const baseline = document.createElement("span")
-      baseline.style.cssText = "display:inline-block;width:0;height:0;line-height:0;vertical-align:baseline;pointer-events:none"
-      const band = document.createElement("span")
-      band.style.cssText = "line-height:0;visibility:hidden;pointer-events:none"
-      band.textContent = "\u200b"
-      for (const probe of [baseline, band]) probe.setAttribute("aria-hidden", "true")
-      node.append(baseline, band)
-      const baselineY = baseline.getBoundingClientRect().bottom
-      const bandBox = band.getBoundingClientRect()
-      baseline.remove()
-      band.remove()
-      if (!bandBox.height) return
-      const px = (value: number) => `${Math.round(value * 10) / 10}px`
-      node.style.setProperty("--blo-math-baseline", px(baselineY - box.top))
-      node.style.setProperty("--blo-math-text-top", px(bandBox.top - box.top))
-      node.style.setProperty("--blo-math-text-bottom", px(box.bottom - bandBox.bottom))
-    }
-    measure()
-    const frame = requestAnimationFrame(measure)
-    const stopResize = observeElementResize(node, measure)
-    const stopWinResize = observeWindowResize(node.ownerDocument, measure)
-    return () => {
-      cancelAnimationFrame(frame)
-      stopResize()
-      stopWinResize()
-    }
-  }, [decorated, display, element.latex])
+  useContinuousInlineMarks(wrapper, decorated && !display, { deps: [element.latex] })
 
   const finish = (moveCaret = false) => {
     editMath(editor)
@@ -178,7 +138,7 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     if (cell) inInactiveTableCell = !isTableCellEditing(editor, cell[1]) || !!tableCellSelection(editor)
   }
   const Wrapper = display ? "div" : "span"
-  return <Wrapper {...attributes} ref={setWrapper} style={{ ...styled, ...(markBackground ? { "--blo-math-highlight": markBackground } : undefined) } as React.CSSProperties} data-blo-math={display ? "block" : "inline"}
+  return <Wrapper {...attributes} ref={setWrapper} style={{ ...styled, ...(markBackground ? { "--blo-inline-highlight": markBackground } : undefined) } as React.CSSProperties} data-blo-math={display ? "block" : "inline"}
     className={clsx("blo-math", {
       "is-selected": selected && !readOnly && !inInactiveTableCell,
       "is-editing": editing,

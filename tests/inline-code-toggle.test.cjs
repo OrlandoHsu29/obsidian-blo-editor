@@ -6,7 +6,7 @@ const {createEditor,Editor,Node,Transforms}=require('slate');
 const {withHistory}=require('slate-history');
 const loaded=new Module('inline-code-toggle.cjs');
 loaded.require=id=>id==='obsidian'?{getLanguage:()=> 'en',Platform:{isMacOS:false}}:require(id);
-loaded._compile(buildSync({stdin:{contents:`import {createWithSink} from './src/wysimark/sink/editor';import {InlineCodePlugin} from './src/wysimark/inline-code-plugin';export const withCode=createWithSink([InlineCodePlugin.fn]);export {parse,serialize} from './src/wysimark/convert';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-history','slate-react','react','react-dom'],write:false}).outputFiles[0].text,'inline-code-toggle.cjs');
+loaded._compile(buildSync({stdin:{contents:`import {createWithSink} from './src/wysimark/sink/editor';import {InlineCodePlugin} from './src/wysimark/inline-code-plugin';export const withCode=createWithSink([InlineCodePlugin.fn]);export {uniformInlineCodeMarks} from './src/wysimark/inline-code-plugin/render-element';export {parse,serialize} from './src/wysimark/convert';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-history','slate-react','react','react-dom'],write:false}).outputFiles[0].text,'inline-code-toggle.cjs');
 const text=value=>({text:value}),code=(value='USB')=>({type:'inline-code',children:[{text:value,bold:true}]}),p=children=>({type:'paragraph',children});
 function fixture(nodes=[p([text('before '),code(),text(' after')])]){const e=loaded.exports.withCode(withHistory(createEditor()),{});e.wysimark={};e.children=nodes;Editor.normalize(e,{force:true});e.history.undos=[];return e}
 const codes=e=>[...Editor.nodes(e,{at:[],match:n=>n.type==='inline-code'})].map(([n])=>n);
@@ -71,4 +71,13 @@ test('table code frames preserve literal pipes and separate adjacent frames',()=
  const nodes=[{type:'table',columns:[{align:'left'},{align:'left'}],headerRow:false,children:[{type:'table-row',children:[{type:'table-cell',children:[p([text(''),{type:'inline-code',children:[{text:'a|b',bold:true},{text:' & <c>',italic:true}]},text('')])]},{type:'table-cell',children:[p([text(''),code('one'),text(''),code('two'),text('')])]}]}]}];
  for(const cell of nodes[0].children[0].children)cell.children[0].type='table-content';
  const before=fixture(nodes),after=reopen(before);assert.deepEqual(codes(after).map(Node.string),['a|b & <c>','one','two']);assert.equal(after.children.find(n=>n.type==='table').children[0].children.length,2);
+});
+test('uniformInlineCodeMarks detects continuous highlight, strike, underline, and colors',()=>{
+ const {uniformInlineCodeMarks}=loaded.exports;
+ assert.deepEqual(uniformInlineCodeMarks([{text:'OUT',highlight:true,strike:true}]),{highlight:true,highlightBackground:undefined,strike:true,underline:false,decorationColor:undefined});
+ assert.deepEqual(uniformInlineCodeMarks([{text:'O',highlight:true,inlineStyle:'color:#DF2A3F;background-color:rgba(22,119,255,0.14)'},{text:'UT',highlight:true,inlineStyle:'color:#DF2A3F;background-color:rgba(22,119,255,0.14)'}]),{highlight:true,highlightBackground:'rgba(22,119,255,0.14)',strike:false,underline:false,decorationColor:'#DF2A3F'});
+ assert.deepEqual(uniformInlineCodeMarks([{text:'O',highlight:true},{text:'UT'}]),{highlight:false,highlightBackground:undefined,strike:false,underline:false,decorationColor:undefined});
+ assert.deepEqual(uniformInlineCodeMarks([{text:'O',highlight:true,inlineStyle:'background-color:rgba(22,119,255,0.14)'},{text:'UT',highlight:true}]),{highlight:false,highlightBackground:undefined,strike:false,underline:false,decorationColor:undefined});
+ assert.deepEqual(uniformInlineCodeMarks([{text:'O',strike:true,underline:true},{text:'UT',strike:true}]),{highlight:false,highlightBackground:undefined,strike:true,underline:false,decorationColor:undefined});
+ assert.deepEqual(uniformInlineCodeMarks([{text:'',highlight:true}]),{highlight:true,highlightBackground:undefined,strike:false,underline:false,decorationColor:undefined});
 });

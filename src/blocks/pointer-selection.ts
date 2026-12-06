@@ -32,7 +32,9 @@ export function preservePointerSelectionClick(editor: Editor) {
 
 /** Keep the browser and Slate pointed at the same real document range. */
 export function setPointerSelection(editor: Editor, range: Range, doc: Document) {
-  Transforms.select(editor, range)
+  if (!editor.selection || !Range.equals(editor.selection, range)) {
+    Transforms.select(editor, range)
+  }
   range = editor.selection ?? range
   const [a, offset] = ReactEditor.toDOMPoint(editor, range.anchor)
   const [f, end] = ReactEditor.toDOMPoint(editor, range.focus)
@@ -41,8 +43,9 @@ export function setPointerSelection(editor: Editor, range: Range, doc: Document)
 }
 
 /** Hit-test only the pointed media; never scan the document during a drag. */
-export function mediaRangeFromPointer(editor: Editor, host: HTMLElement, x: number, y: number, anchor: Point): Range | undefined {
-  const media=host.ownerDocument.elementFromPoint(x,y)?.closest<HTMLElement>(mediaContentSelector)
+export function mediaRangeFromPointer(editor: Editor, host: HTMLElement, x: number, y: number, anchor: Point, hit?: globalThis.Element | null): Range | undefined {
+  const pointed = hit === undefined ? host.ownerDocument.elementFromPoint(x, y) : hit
+  const media = pointed?.closest<HTMLElement>(mediaContentSelector)
   if(!media||!host.contains(media))return
   try {
     const node=ReactEditor.toSlateNode(editor,media.closest('[data-slate-node="element"]')??media),path=ReactEditor.findPath(editor,node)
@@ -77,12 +80,16 @@ export function tableCellFromDragPoint(table: HTMLTableElement, frame: HTMLEleme
 }
 
 /** The browser can return a cell caret even when the pointer is outside the grid. */
-export function tableGapFromPointer(editor: Editor, host: HTMLElement, x: number, y: number): { outside?: Point; edge: Point } | undefined {
+export function tableGapFromPointer(editor: Editor, host: HTMLElement, x: number, y: number, pointed?: globalThis.Element | null): { outside?: Point; edge: Point } | undefined {
   const doc=host.ownerDocument
-  const hit = doc.elementFromPoint(x, y)
+  const hit = pointed === undefined ? doc.elementFromPoint(x, y) : pointed
   if (hit?.closest('[data-table-axis],button') || tableCellFromPointer(hit, x, y)) return
   let frame = hit?.closest<HTMLElement>('.blo-table-frame')
   if(!frame){
+    // A pointer inside a non-table block cannot lie in a table's gap; avoid
+    // calling caretRangeFromPoint on every mousemove over ordinary text.
+    const block = hit?.closest<HTMLElement>('[data-wysimark-block]')
+    if (block && block.dataset.blockType !== 'table') return
     const caret=doc.caretRangeFromPoint(x,y),node=caret?.startContainer
     frame=(node?.nodeType===1?node as HTMLElement:node?.parentElement)?.closest<HTMLElement>('.blo-table-frame')
   }
@@ -110,17 +117,45 @@ export function tableGapFromPointer(editor: Editor, host: HTMLElement, x: number
   } catch { return }
 }
 
-export function tableEdgeRangeFromPointer(editor: Editor, host: HTMLElement, x: number, y: number, anchor: Point): Range | undefined {
-  const gap = tableGapFromPointer(editor, host, x, y)
+export function tableEdgeRangeFromPointer(editor: Editor, host: HTMLElement, x: number, y: number, anchor: Point, hit?: globalThis.Element | null): Range | undefined {
+  const gap = tableGapFromPointer(editor, host, x, y, hit)
   if (gap) return { anchor, focus: gap.outside ?? gap.edge }
 }
 
-export function caretRangeFromPointer(host: HTMLElement, x: number, y: number): globalThis.Range | null {
+export function caretRangeFromPointer(host: HTMLElement, x: number, y: number, pointed?: globalThis.Element | null): globalThis.Range | null {
   const doc = host.ownerDocument
-  const code = doc.elementFromPoint(x, y)?.closest<HTMLElement>('[data-inline-code]')
+  const hitElement = pointed === undefined ? doc.elementFromPoint(x, y) : pointed
+  const code = hitElement?.closest<HTMLElement>('[data-inline-code]')
   if (code && host.contains(code)) {
-    // A code chip extends below its glyphs. Hit-test through the center of
-    // the pointed line so Chromium maps its padding to text on that line.
+    // A code chip adds padding, borders and zero-width non-editable guards.
+    // Hit-test directly inside its text rects so clicks on the chip or its
+    // padding land on the exact character inside the code, never outside.
+    const textRects: DOMRect[] = []
+    if (typeof code.querySelectorAll === 'function') {
+      for (const string of code.querySelectorAll('[data-slate-string]')) {
+        const node = string.firstChild
+        if (!node || node.nodeType !== 3) continue
+        const range = doc.createRange()
+        range.selectNodeContents(node)
+        for (const rect of Array.from(range.getClientRects())) {
+          if (rect.width > 0 && rect.height > 0) textRects.push(rect)
+        }
+      }
+    }
+    if (textRects.length) {
+      const targetRect = textRects.find(rect => y >= rect.top && y <= rect.bottom && x >= rect.left && x <= rect.right)
+        ?? textRects.reduce((best, rect) => {
+          const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0
+          const bestDy = y < best.top ? best.top - y : y > best.bottom ? y - best.bottom : 0
+          if (dy !== bestDy) return dy < bestDy ? rect : best
+          const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0
+          const bestDx = x < best.left ? best.left - x : x > best.right ? x - best.right : 0
+          return dx < bestDx ? rect : best
+        })
+      const clampedX = Math.min(Math.max(x, targetRect.left + 0.25), Math.max(targetRect.left + 0.25, targetRect.right - 0.25))
+      const clampedY = (targetRect.top + targetRect.bottom) / 2
+      return doc.caretRangeFromPoint(clampedX, clampedY)
+    }
     const line = Array.from(code.getClientRects()).find(rect =>
       x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)
     if (line) return doc.caretRangeFromPoint(x, (line.top + line.bottom) / 2)
@@ -130,12 +165,13 @@ export function caretRangeFromPointer(host: HTMLElement, x: number, y: number): 
 
 /** Once a drag crosses non-editable media, resolve its endpoint from the
  * pointer, rather than reading back the DOM selection we just corrected. */
-export function pointerRangeFromPoint(editor: Editor, host: HTMLElement, x: number, y: number, anchor: Point): Range | undefined {
-  const media = mediaRangeFromPointer(editor, host, x, y, anchor)
+export function pointerRangeFromPoint(editor: Editor, host: HTMLElement, x: number, y: number, anchor: Point, pointed?: globalThis.Element | null): Range | undefined {
+  const hitElement = pointed === undefined ? host.ownerDocument.elementFromPoint(x, y) : pointed
+  const media = mediaRangeFromPointer(editor, host, x, y, anchor, hitElement)
   if (media) return media
-  const tableEdge=tableEdgeRangeFromPointer(editor,host,x,y,anchor)
+  const tableEdge=tableEdgeRangeFromPointer(editor,host,x,y,anchor,hitElement)
   if(tableEdge)return tableEdge
-  const hit = caretRangeFromPointer(host, x, y)
+  const hit = caretRangeFromPointer(host, x, y, hitElement)
   if (!hit || !host.contains(hit.startContainer)) return
   const focus = ReactEditor.toSlatePoint(editor, [hit.startContainer, hit.startOffset], { exactMatch: false, suppressThrow: true })
   if (!focus) return
@@ -169,10 +205,19 @@ export function startPointerSelection(editor: Editor, point: Point,
   if (initial) Transforms.select(editor, initial)
   else if (placeCaret) Transforms.select(editor, point)
   else Transforms.deselect(editor)
-  let active = true, moved = false
+  let active = true, moved = false, frame = 0, pending = false
+  let pendingX = startX, pendingY = startY
+  const applyMove = (x: number, y: number) => {
+    if (!active || !anchor.current) return
+    const range = pointerRangeFromPoint(editor, host, x, y, anchor.current)
+    if (!range) return
+    setPointerSelection(editor, { anchor: clamp(range.anchor), focus: clamp(range.focus) }, doc)
+  }
   const cleanup = () => {
     if (!active) return
     active = false
+    if (frame) { win.cancelAnimationFrame?.(frame); frame = 0 }
+    pending = false
     anchor.unref()
     doc.removeEventListener('mousemove', move, true)
     doc.removeEventListener('mouseup', up, true)
@@ -183,6 +228,8 @@ export function startPointerSelection(editor: Editor, point: Point,
   }
   const up = (event: globalThis.MouseEvent) => {
     if (event.button) return
+    if (frame) { win.cancelAnimationFrame?.(frame); frame = 0 }
+    pending = false
     if (anchor.current && moved) {
       const range = pointerRangeFromPoint(editor, host, event.clientX, event.clientY, anchor.current)
       if (range) {
@@ -205,11 +252,25 @@ export function startPointerSelection(editor: Editor, point: Point,
     if (!moved && Math.hypot(event.clientX - startX, event.clientY - startY) < 3) return
     // Floating controls must not intercept the text under a selection drag.
     doc.documentElement.classList.add('blo-selecting-from-boundary')
-    const range=pointerRangeFromPoint(editor,host,event.clientX,event.clientY,anchor.current)
-    if (!range) return
     moved = true
     event.preventDefault()
-    setPointerSelection(editor, { anchor: clamp(range.anchor), focus: clamp(range.focus) }, doc)
+    pendingX = event.clientX; pendingY = event.clientY
+    if (typeof win.requestAnimationFrame !== 'function') {
+      applyMove(pendingX, pendingY)
+      return
+    }
+    if (!frame) {
+      // Leading-edge update avoids input lag; extra events in the same frame
+      // coalesce into one trailing paint update.
+      applyMove(pendingX, pendingY)
+      pending = false
+      frame = win.requestAnimationFrame(() => {
+        frame = 0
+        if (pending) { pending = false; applyMove(pendingX, pendingY) }
+      })
+    } else {
+      pending = true
+    }
   }
   session.cleanup = cleanup
   doc.addEventListener('mousemove', move, true)

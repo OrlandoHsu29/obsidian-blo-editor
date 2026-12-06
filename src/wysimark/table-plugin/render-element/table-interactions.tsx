@@ -9,7 +9,7 @@ import type { TableColumnAlign, TableElement } from '../types'
 import { useBlockToolbarPosition } from '../../use-reposition/hooks/use-block-toolbar-position'
 import { editorOverlayViewport } from '../../use-reposition/observe-anchored-overlay'
 import { structuredBlockBounds } from '../../../blocks/structured-block'
-import { preservePointerSelectionClick, setPointerSelection, tableCellFromDragPoint, tableCellFromPointer } from '../../../blocks/pointer-selection'
+import { caretRangeFromPointer, preservePointerSelectionClick, setPointerSelection, tableCellFromDragPoint, tableCellFromPointer } from '../../../blocks/pointer-selection'
 import { TableContext } from './table-context'
 
 type Position = { left: number; top: number }
@@ -47,11 +47,16 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
     // always stay in that cell, so nothing outside ever flashes as selected.
     let editingCell: Path | undefined, editingAnchor: Point | undefined
     let editingElement: HTMLElement | undefined, editingDrag = false, editingMoved = false
+    let nativeEditingGesture = false
+    let editingLineCache: { lines: { left: number; right: number; top: number; bottom: number }[]; bounds: DOMRect } | undefined
+    let editingMoveFrame = 0, pendingEditX = 0, pendingEditY = 0
     let hoverTimer: number | undefined, leaveTimer: number | undefined
     let pending: Insertion[] | undefined
     let repairing = false, showingInsertions = false, watchingScroll = false
     const endEditingDrag = () => {
-      editingCell = undefined; editingAnchor = undefined; editingElement = undefined; editingDrag = false; editingMoved = false
+      if (editingMoveFrame) { win.cancelAnimationFrame(editingMoveFrame); editingMoveFrame = 0 }
+      editingCell = undefined; editingAnchor = undefined; editingElement = undefined
+      editingDrag = false; editingMoved = false; nativeEditingGesture = false; editingLineCache = undefined
     }
     const clampToEditingCell = (point: Point): Point => {
       const start = Editor.start(editor, editingCell!), end = Editor.end(editor, editingCell!)
@@ -59,45 +64,63 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       if (Point.isAfter(point, end)) return end
       return point
     }
-    /** Visual lines of the edited cell: leaf boxes of one line are merged. */
+    /** Visual lines of the edited cell: merge overlapping rects even across different font sizes (e.g. inline code). */
     const editingLines = () => {
+      if (editingLineCache) return editingLineCache
       const lines: { left: number; right: number; top: number; bottom: number }[] = []
-      if (!editingElement) return lines
-      for (const string of editingElement.querySelectorAll('[data-slate-string]')) {
+      const bounds = editingElement!.getBoundingClientRect()
+      const addRect = (rect: DOMRect) => {
+        if (rect.width <= 0 || rect.height <= 0) return
+        const line = lines.find(item => {
+          const overlap = Math.min(item.bottom, rect.bottom) - Math.max(item.top, rect.top)
+          const minHeight = Math.min(item.bottom - item.top, rect.bottom - rect.top)
+          return overlap > Math.max(1, minHeight * 0.4)
+        })
+        if (line) {
+          line.left = Math.min(line.left, rect.left)
+          line.right = Math.max(line.right, rect.right)
+          line.top = Math.min(line.top, rect.top)
+          line.bottom = Math.max(line.bottom, rect.bottom)
+        } else {
+          lines.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom })
+        }
+      }
+      for (const string of editingElement!.querySelectorAll('[data-slate-string]')) {
         const node = string.firstChild
         if (!node || node.nodeType !== 3) continue
         const range = doc.createRange()
         range.selectNodeContents(node)
-        for (const rect of Array.from(range.getClientRects())) {
-          const line = lines.find(item => Math.abs(item.top - rect.top) < 2 && Math.abs(item.bottom - rect.bottom) < 2)
-          if (line) {
-            line.left = Math.min(line.left, rect.left)
-            line.right = Math.max(line.right, rect.right)
-          } else {
-            lines.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom })
-          }
-        }
+        for (const rect of Array.from(range.getClientRects())) addRect(rect)
       }
-      return lines
+      for (const chip of editingElement!.querySelectorAll('[data-inline-code],.blo-math,[data-slate-void="true"]')) {
+        for (const rect of Array.from(chip.getClientRects())) addRect(rect)
+      }
+      lines.sort((a, b) => a.top - b.top)
+      editingLineCache = { lines, bounds }
+      return editingLineCache
     }
     const editingPointAt = (x: number, y: number): Point | undefined => {
-      if (!editingElement) return
-      const lines = editingLines()
+      if (!editingElement || !editingCell) return
+      const { lines, bounds } = editingLines()
+      if (lines.length) {
+        const first = lines[0], last = lines[lines.length - 1]
+        if (y < first.top || (y <= first.bottom && x < first.left - 1)) return Editor.start(editor, editingCell)
+        if (y > last.bottom || (y >= last.top && x > last.right + 1)) return Editor.end(editor, editingCell)
+      }
       // Nearest line to the pointer; an empty cell falls back to its own box.
-      const bounds = editingElement.getBoundingClientRect()
       let box = { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom }
       if (lines.length) {
         box = lines.reduce((best, line) =>
           Math.abs((line.top + line.bottom) / 2 - y) < Math.abs((best.top + best.bottom) / 2 - y) ? line : best)
       }
       // Only the horizontal position decides where inside the line it lands.
-      const left = box.left + 1, right = Math.max(left, box.right - 1)
+      const left = box.left + 0.5, right = Math.max(left, box.right - 0.5)
       const top = box.top + 1, bottom = Math.max(top, box.bottom - 1)
       const cx = Math.min(Math.max(x, left), right), cy = Math.min(Math.max(y, top), bottom)
-      const hit = doc.caretRangeFromPoint(cx, cy)
+      const hit = caretRangeFromPointer(editingElement, cx, cy)
       const point = hit && ReactEditor.toSlatePoint(editor, [hit.startContainer, hit.startOffset], { exactMatch: false, suppressThrow: true })
       if (point) return clampToEditingCell(point)
-      return x < left ? Editor.start(editor, editingCell!) : Editor.end(editor, editingCell!)
+      return x < left ? Editor.start(editor, editingCell) : Editor.end(editor, editingCell)
     }
     const insideEditingCell = (point: Point): boolean =>
       !!editingCell && !Point.isBefore(point, Editor.start(editor, editingCell)) && !Point.isAfter(point, Editor.end(editor, editingCell))
@@ -120,7 +143,22 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
     }
     const cellAt = (event: MouseEvent) => cellPath(tableCellFromPointer(event.target, event.clientX, event.clientY))
     const synchronize = () => {
-      if (!snapped || repairing) return
+      if (repairing) return
+      if (nativeEditingGesture && editingCell && editingElement) {
+        const native = doc.getSelection()
+        if (!native || !native.rangeCount) return
+        const anchorInside = !!native.anchorNode && editingElement.contains(native.anchorNode)
+        const focusInside = !!native.focusNode && editingElement.contains(native.focusNode)
+        if (anchorInside && focusInside) return
+        const range = ReactEditor.toSlateRange(editor, native, { exactMatch: false, suppressThrow: true })
+        if (!range) return
+        repairing = true
+        try {
+          setPointerSelection(editor, { anchor: clampToEditingCell(range.anchor), focus: clampToEditingCell(range.focus) }, doc)
+        } finally { repairing = false }
+        return
+      }
+      if (!snapped) return
       repairing = true
       try {
         setPointerSelection(editor, snapped, doc)
@@ -133,8 +171,10 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       origin = undefined; snapped = undefined; enteringEdit = false; selectingMultipleCells = false
       endEditingDrag()
       const target = event.target as HTMLElement
+      if (target.closest('input,textarea,select')) return
       const inMath = !!target.closest('.blo-math-surface')
-      if (!inMath && target.closest('[contenteditable="false"],button')) return
+      const inCode = !!target.closest('[data-inline-code]')
+      if (!inMath && !inCode && target.closest('[contenteditable="false"],button')) return
       if (table.contains(target)) {
         origin = cellAt(event)
         if (!origin) return
@@ -145,9 +185,26 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
           return
         }
         clearTableAxisSelection(editor)
-        if (isTableCellEditing(editor, origin) && event.detail < 2) {
-          // Take over the drag: the browser's own selection would run past the
-          // cell first and only be corrected later, which flickers.
+        if (isTableCellEditing(editor, origin)) {
+          if (event.detail >= 3) {
+            event.preventDefault()
+            ReactEditor.focus(editor)
+            setPointerSelection(editor, Editor.range(editor, origin), doc)
+            origin = undefined
+            return
+          }
+          if (event.detail === 2) {
+            // Already in edit mode: let Chromium's native double-click select the
+            // word under the cursor (including CJK and inline code), while clamping
+            // any follow-up drag to this cell.
+            editingCell = origin
+            editingElement = target.closest<HTMLElement>('td,th') ?? undefined
+            nativeEditingGesture = true
+            origin = undefined
+            return
+          }
+          // Take over single-click drag: the browser's own selection would run past
+          // the cell first and only be corrected later, which flickers.
           event.preventDefault()
           editingCell = origin
           editingElement = target.closest<HTMLElement>('td,th') ?? undefined
@@ -166,7 +223,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
           if (inMath) event.stopPropagation()
           enteringEdit = beginTableCellEdit(editor,origin); ReactEditor.focus(editor)
           origin = undefined
-        } else if (!isTableCellEditing(editor,origin)) {
+        } else {
           event.preventDefault()
           if (inMath) event.stopPropagation()
           selectTableCell(editor,origin)
@@ -177,6 +234,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
     }
     const click = (event: MouseEvent) => {
       const target=event.target as HTMLElement
+      if(target.closest('input,textarea,select'))return
       const inMath = !!target.closest('.blo-math-surface')
       if(!inMath && target.closest('[contenteditable="false"],button'))return
       const cell=cellAt(event)
@@ -238,14 +296,24 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       }
       hoverTimer = win.setTimeout(() => { hoverTimer = undefined; showingInsertions = true; setInsertions(next) }, 220)
     }
+    const flushEditingMove = () => {
+      editingMoveFrame = 0
+      if (!editingCell || !editingDrag) return
+      const focus = editingPointAt(pendingEditX, pendingEditY)
+      if (!focus) return
+      setPointerSelection(editor, { anchor: editingAnchor ?? focus, focus }, doc)
+    }
     const move = (event: MouseEvent) => {
       if (editingCell) {
         if (!(event.buttons & 1)) { endEditingDrag(); return }
-        const focus = editingPointAt(event.clientX, event.clientY)
-        if (!focus) return
+        if (nativeEditingGesture) {
+          synchronize()
+          return
+        }
         event.preventDefault()
         editingMoved = true
-        setPointerSelection(editor, { anchor: editingAnchor ?? focus, focus }, doc)
+        pendingEditX = event.clientX; pendingEditY = event.clientY
+        if (!editingMoveFrame) editingMoveFrame = win.requestAnimationFrame(flushEditingMove)
         return
       }
       if (!origin || !(event.buttons & 1)) {
@@ -272,7 +340,14 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
         synchronize()
       }
     }
-    const up = () => {
+    const up = (event: MouseEvent) => {
+      if (editingMoveFrame) {
+        win.cancelAnimationFrame(editingMoveFrame); editingMoveFrame = 0
+        if (editingCell && editingDrag && editingMoved) {
+          const focus = editingPointAt(event.clientX, event.clientY)
+          if (focus) setPointerSelection(editor, { anchor: editingAnchor ?? focus, focus }, doc)
+        }
+      }
       // A drag would otherwise collapse the selection through the following click.
       if (editingDrag && editingMoved) preservePointerSelectionClick(editor)
       endEditingDrag()
@@ -293,6 +368,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
     doc.addEventListener('keydown', key, true)
     win.addEventListener('resize', dismiss)
     return () => {
+      endEditingDrag()
       win.clearTimeout(hoverTimer); win.clearTimeout(leaveTimer)
       table.removeEventListener('mousemove', hover)
       table.removeEventListener('click',click,true)

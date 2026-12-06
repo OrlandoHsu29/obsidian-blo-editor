@@ -14,7 +14,7 @@ import { clearBlockSelection, selectBlockContents, selectImageWithModifier } fro
 import { showBlockMenu } from './block-menu'
 import { startBlockDragAutoScroll } from './drag-auto-scroll'
 import { BlockHighlight, highlightBlockDrag } from './block-highlight'
-import { toggleBlockFold } from './folding'
+import { markFoldTransition, toggleBlockFold } from './folding'
 import { mediaContentSelector } from './structured-block'
 import { canDropImage, imageRowDropTarget, insertImageRow, moveImageToBlock } from './image-row'
 import { isRowImage } from '../wysimark/image-plugin/row-model'
@@ -149,15 +149,14 @@ export function RootBlock({ element, children }: { element: Element; children: R
   const readOnly = useReadOnly()
   const foldLabelId = useId()
   // A preceding block can change without Slate re-rendering this element.
-  const { index, gap, guideMask, previousGuides, foldable, foldHidden, taskCompleted } = useSlateSelector(useCallback((editor: Editor) => {
+  const { index, gap, rawGuideMask, previousGuides, foldable, foldHidden, taskCompleted } = useSlateSelector(useCallback((editor: Editor) => {
     const cache=rootCache(editor),index = cache.indices.get(element)
     const previous=cache.previousVisible.get(element)??-1,prior=editor.children[previous],foldHidden=cache.foldedBy.has(element)
-    return { index,foldHidden,taskCompleted:cache.completedTasks.has(element),foldable:cache.foldable.has(element),guideMask:foldHidden?0:cache.listGuides.get(element)??0,previousGuides:prior?cache.listGuides.get(prior)??0:0,
+    return { index,foldHidden,taskCompleted:cache.completedTasks.has(element),foldable:cache.foldable.has(element),rawGuideMask:cache.listGuides.get(element)??0,previousGuides:prior?cache.listGuides.get(prior)??0:0,
       gap:index===undefined||isEditorSpacer(element)||foldHidden?'0px':blockGap(editor.children,index,previous) }
-  }, [element]), (previous, next) => previous?.index === next.index && previous?.gap === next.gap && previous?.guideMask === next.guideMask && previous?.previousGuides === next.previousGuides && previous?.foldable === next.foldable && previous?.foldHidden === next.foldHidden && previous?.taskCompleted === next.taskCompleted)
+  }, [element]), (previous, next) => previous?.index === next.index && previous?.gap === next.gap && previous?.rawGuideMask === next.rawGuideMask && previous?.previousGuides === next.previousGuides && previous?.foldable === next.foldable && previous?.foldHidden === next.foldHidden && previous?.taskCompleted === next.taskCompleted)
   const depth = blockDepth(element)
   const guideDepth=Math.max(depth,quoteContentIndent(element))
-  const guideLevels=guideMask?Array.from({length:guideDepth},(_,level)=>level).filter(level=>Math.floor(guideMask/2**level)%2===1):[]
   const [drop, setDrop] = useState<DropPreview | null>(null)
   const [imageDrop,setImageDrop]=useState<ReturnType<typeof imageRowDropTarget>|null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -165,6 +164,8 @@ export function RootBlock({ element, children }: { element: Element; children: R
   const foldMotion = useRef({ hidden: foldHidden, enabled: false })
   const animateFold = foldMotion.current.enabled || foldMotion.current.hidden !== foldHidden
   useLayoutEffect(() => { foldMotion.current = { hidden: foldHidden, enabled: animateFold } }, [foldHidden, animateFold])
+  const guideMask = foldHidden && !animateFold ? 0 : rawGuideMask
+  const guideLevels=guideMask?Array.from({length:guideDepth},(_,level)=>level).filter(level=>Math.floor(guideMask/2**level)%2===1):[]
   const handlers=useRef<DragHandlers|null>(null)
   const menu = useRef<Menu | null>(null)
   const didDrag = useRef(false)
@@ -364,7 +365,7 @@ export function RootBlock({ element, children }: { element: Element; children: R
     {foldable&&<button className="wysimark-block-fold" contentEditable={false} aria-expanded={!element.__collapsed}
       aria-labelledby={foldLabelId}
       onMouseDown={event=>{event.preventDefault();event.stopPropagation()}}
-      onClick={event=>{event.preventDefault();event.stopPropagation();toggleBlockFold(editor,index);if(!readOnly)ReactEditor.focus(editor)}}>
+      onClick={event=>{event.preventDefault();event.stopPropagation();markFoldTransition(event.currentTarget.ownerDocument);toggleBlockFold(editor,index);if(!readOnly)ReactEditor.focus(editor)}}>
       <span id={foldLabelId} hidden>{ui(element.__collapsed?'展开子块':'折叠子块')}</span>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m8 5 8 7-8 7z" /></svg>
     </button>}

@@ -3,6 +3,25 @@ import { HistoryEditor } from 'slate-history'
 import { rootCache } from './model'
 import { withHistoryBatch } from '../wysimark/utils/with-history-batch'
 
+const foldTimers = new WeakMap<Document, number>()
+const FOLD_TRANSITION_MS = 230
+
+/** Mark the document during a fold animation so observers defer non-essential style writes. */
+export function markFoldTransition(doc: Document | null | undefined): void {
+  const win = doc?.defaultView
+  const root = doc?.documentElement
+  if (!doc || !win || !root) return
+  const existing = foldTimers.get(doc)
+  if (existing !== undefined) win.clearTimeout(existing)
+  root.classList.add('blo-fold-transitioning')
+  const timer = win.setTimeout(() => {
+    foldTimers.delete(doc)
+    root.classList.remove('blo-fold-transitioning')
+    doc.dispatchEvent(new Event('blo-fold-transition-end'))
+  }, FOLD_TRANSITION_MS)
+  foldTimers.set(doc, timer)
+}
+
 /** Folding retains every child in Slate; only its presentation is hidden. */
 export function toggleBlockFold(editor:Editor,index:number):void {
   const node=editor.children[index]

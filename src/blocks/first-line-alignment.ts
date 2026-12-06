@@ -52,8 +52,13 @@ export function createFirstLineAlignmentRegistry(doc:Document) {
   }
   const refresh=()=>targets.forEach((_target,root)=>schedule(root))
   const observer=new win.ResizeObserver(entries=>{
+    const folding = !!doc.documentElement?.classList?.contains('blo-fold-transitioning')
     entries.forEach(({target:element,contentRect})=>{
       const root=element as HTMLElement,target=targets.get(root);if(!target)return
+      if(folding&&contentRect&&target.width===contentRect.width){
+        target.height=contentRect.height
+        return
+      }
       if(!contentRect||target.width!==contentRect.width||target.height!==contentRect.height){
         target.width=contentRect?.width;target.height=contentRect?.height;target.dirty=true
       }

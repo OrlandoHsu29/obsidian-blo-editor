@@ -1,5 +1,5 @@
 import { Editor, Location, Node, Point, Range, Text, Transforms } from "slate"
-import { formatSelectedTableCells, selectedCellTextEntries } from '../../table-plugin/cell-selection'
+import { formatSelectedTableCells, isMarkedCellLeaf, selectedCellTextEntries } from '../../table-plugin/cell-selection'
 import { inlineMathLeaves } from '../../math-plugin/inline-marks'
 
 /**
@@ -22,12 +22,12 @@ export function toggleMark(
 
   if (at === editor.selection && formatSelectedTableCells(editor, selected => {
     const leaves = selectedCellTextEntries(editor, selected)
-    const nonempty = leaves.filter(([leaf]) => leaf.text.length > 0)
+    const nonempty = leaves.filter(([leaf, path]) => isMarkedCellLeaf(editor, leaf, path))
     const active = nonempty.length > 0 && nonempty.every(([leaf]) => leaf[markKey] === true)
     for (const [, path] of leaves) {
-      if (active) Transforms.unsetNodes(editor, markKey, { at: path })
-      else Transforms.setNodes(editor, { [markKey]: true }, { at: path })
-      if (typeof unsetKey === 'string') Transforms.unsetNodes(editor, unsetKey, { at: path })
+      if (active) Transforms.unsetNodes(editor, markKey, { at: path, voids: true })
+      else Transforms.setNodes(editor, { [markKey]: true }, { at: path, voids: true })
+      if (typeof unsetKey === 'string') Transforms.unsetNodes(editor, unsetKey, { at: path, voids: true })
     }
   })) return
 

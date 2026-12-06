@@ -2,7 +2,7 @@ import { Editor, Node, Range, Text, Transforms } from 'slate'
 import { withHistoryBatch } from '../../utils/with-history-batch'
 import { cleanInlineStyle } from '../../../blocks/typography'
 import { mappedTextColors, TEXT_COLORS } from '../../../blocks/colors'
-import { formatSelectedTableCells, selectedCellTextEntries, tableCellSelection } from '../../table-plugin/cell-selection'
+import { formatSelectedTableCells, isMarkedCellLeaf, selectedCellTextEntries, tableCellSelection } from '../../table-plugin/cell-selection'
 import { inlineMathLeaves } from '../../math-plugin/inline-marks'
 
 export const DEFAULT_HIGHLIGHT_COLOR = '#FFD000'
@@ -49,7 +49,7 @@ export function applyHighlightColor(editor: Editor, color: string | null): void 
 export function toggleHighlightColor(editor: Editor): void {
   if (!editor.selection || editor.wysimark.readOnly) return
   const cells = tableCellSelection(editor)
-  const leaves = cells ? selectedCellTextEntries(editor, cells).map(([leaf]) => leaf).filter(leaf => leaf.text.length)
+  const leaves = cells ? selectedCellTextEntries(editor, cells).filter(([leaf, path]) => isMarkedCellLeaf(editor, leaf, path)).map(([leaf]) => leaf)
     : Range.isExpanded(editor.selection) ? [
         ...Editor.fragment(editor, editor.selection).flatMap(n => [...Node.texts(n)].map(([leaf]) => leaf)).filter(leaf => leaf.text.length),
         ...inlineMathLeaves(editor, editor.selection).map(({ leaf }) => leaf),

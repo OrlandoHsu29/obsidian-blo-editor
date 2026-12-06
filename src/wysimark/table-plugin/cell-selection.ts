@@ -199,17 +199,23 @@ export function tableCellSelection(editor: Editor): TableCellSelection | undefin
     top: Math.min(y(anchor[1]), y(focus[1])), bottom: Math.max(y(anchor[1]), y(focus[1])) }
 }
 
-/** Text leaves within the selected cells, excluding inline void contents. */
+/** Text leaves within the selected cells, including markable inline voids (e.g. inline formulas). */
 export function selectedCellTextEntries(editor: Editor, selected: TableCellSelection): [Text, Path][] {
   const leaves: [Text, Path][] = []
   for (let y = selected.top; y <= selected.bottom; y++) for (let x = selected.left; x <= selected.right; x++) {
     const path = [...selected.path, y, x]
     for (const [leaf, relative] of Node.texts(Node.get(editor, path))) {
       const at = [...path, ...relative]
-      if (!Editor.void(editor, { at })) leaves.push([leaf, at])
+      const voidMatch = Editor.void(editor, { at })
+      if (!voidMatch || editor.markableVoid(voidMatch[0])) leaves.push([leaf, at])
     }
   }
   return leaves
+}
+
+/** Whether a cell leaf carries user content (non-empty text or a markable inline void). */
+export function isMarkedCellLeaf(editor: Editor, leaf: Text, path: Path): boolean {
+  return leaf.text.length > 0 || !!Editor.void(editor, { at: path })
 }
 
 /** Apply formatting to a rectangular cell selection as one undo step. */

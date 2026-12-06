@@ -7,10 +7,14 @@ loaded._compile(buildSync({stdin:{contents:`
  import {BlockStructurePlugin} from './src/blocks/plugin';
  import {ConvertElementPlugin} from './src/wysimark/convert-element-plugin';
  import {TablePlugin} from './src/wysimark/table-plugin';
+ import {MarksPlugin} from './src/wysimark/marks-plugin';
+ import {InlineCodePlugin} from './src/wysimark/inline-code-plugin';
+ import {applyTextColor,toggleTextColor} from './src/wysimark/marks-plugin/methods/text-color';
+ import {applyHighlightColor} from './src/wysimark/marks-plugin/methods/highlight-color';
  import {beginTableCellEdit,handleTableCellKey,isTableCellEditing,selectTableCell,tableCellSelection} from './src/wysimark/table-plugin/cell-selection';
  import {MathPlugin,canInsertMath} from './src/wysimark/math-plugin';
- export {canInsertMath,beginTableCellEdit,handleTableCellKey,isTableCellEditing,selectTableCell,tableCellSelection};
- export const withPlugins=createWithSink([BlockStructurePlugin.fn,ConvertElementPlugin.fn,TablePlugin.fn,MathPlugin.fn]);
+ export {canInsertMath,beginTableCellEdit,handleTableCellKey,isTableCellEditing,selectTableCell,tableCellSelection,applyTextColor,toggleTextColor,applyHighlightColor};
+ export const withPlugins=createWithSink([BlockStructurePlugin.fn,ConvertElementPlugin.fn,TablePlugin.fn,MarksPlugin.fn,InlineCodePlugin.fn,MathPlugin.fn]);
 `,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-react','slate-history','react','react-dom'],write:false}).outputFiles[0].text,'math-table.cjs');
 
 const paragraph=text=>({type:'paragraph',children:[{text}]});
@@ -95,4 +99,52 @@ test('inline formula inside a table cell stays inactive until the cell enters ed
  assert.equal(handleTableCellKey(e,{key:'Escape'}),true);
  assert.equal(isTableCellEditing(e,cellPath),false);
  assert.equal(tableCellSelection(e)?.kind,'cell');
+});
+
+test('cell-level highlight, marks, and text color also apply and toggle on inline formulas',()=>{
+ const {selectTableCell,toggleTextColor,applyHighlightColor}=loaded.exports;
+ const e=fixture();
+ e.children=[{type:'table',columns:[{align:'left'},{align:'left'}],children:[
+  {type:'table-row',children:[
+   {type:'table-cell',children:[{type:'table-content',children:[{type:'paragraph',children:[
+    {text:'启用 '},
+    {type:'inline-code',children:[{text:'ILIM'}]},
+    {text:' 公式 '},
+    {type:'math-inline',latex:'R_{ILIM}=1.1k\\Omega',children:[{text:''}]},
+    {text:''},
+   ]}]}]},
+   cell('other'),
+  ]},
+ ]}];
+ Editor.normalize(e,{force:true});e.history.undos=[];
+ const cellPath=[0,0,0];
+ const formulaLeaf=()=>[...Editor.nodes(e,{at:cellPath,match:n=>Element.isElement(n)&&n.type==='math-inline'})][0][0].children[0];
+ selectTableCell(e,cellPath);
+
+ // Highlight toggle on & off
+ e.marksPlugin.toggleHighlight();
+ assert.equal(formulaLeaf().highlight,true);
+ e.marksPlugin.toggleHighlight();
+ assert.equal(formulaLeaf().highlight,undefined);
+
+ // Custom highlight color
+ applyHighlightColor(e,'#1677FF');
+ assert.equal(formulaLeaf().highlight,true);
+ assert.ok(formulaLeaf().inlineStyle?.includes('background-color:'));
+
+ // Bold, strike, underline toggle on & off
+ e.marksPlugin.toggleBold();
+ e.marksPlugin.toggleStrike();
+ e.marksPlugin.toggleUnderline();
+ assert.equal(formulaLeaf().bold,true);
+ assert.equal(formulaLeaf().strike,true);
+ assert.equal(formulaLeaf().underline,true);
+ e.marksPlugin.toggleStrike();
+ assert.equal(formulaLeaf().strike,undefined);
+
+ // Text color toggle on & off
+ toggleTextColor(e,'#DF2A3F');
+ assert.ok(formulaLeaf().inlineStyle?.includes('color:#DF2A3F'));
+ toggleTextColor(e,'#DF2A3F');
+ assert.ok(!formulaLeaf().inlineStyle?.includes('color:#DF2A3F'));
 });

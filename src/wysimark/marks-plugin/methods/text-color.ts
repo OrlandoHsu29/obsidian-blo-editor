@@ -1,7 +1,7 @@
 import { Editor, Node, Range, Text, Transforms } from "slate"
 import { cleanInlineStyle, isDefaultTextColor } from '../../../blocks/typography'
 import { TEXT_COLORS } from '../../../blocks/colors'
-import { formatSelectedTableCells, selectedCellTextEntries, tableCellSelection } from '../../table-plugin/cell-selection'
+import { formatSelectedTableCells, isMarkedCellLeaf, selectedCellTextEntries, tableCellSelection } from '../../table-plugin/cell-selection'
 import { inlineMathLeaves } from '../../math-plugin/inline-marks'
 import { withHistoryBatch } from '../../utils/with-history-batch'
 
@@ -16,7 +16,7 @@ export function toggleCurrentTextColor(editor: Editor): void {
 export function toggleTextColor(editor: Editor, color: string) {
   if (!editor.selection || editor.wysimark.readOnly) return
   const cells = tableCellSelection(editor)
-  const leaves = cells ? selectedCellTextEntries(editor, cells).map(([leaf]) => leaf).filter(leaf => leaf.text.length) : Range.isExpanded(editor.selection)
+  const leaves = cells ? selectedCellTextEntries(editor, cells).filter(([leaf, path]) => isMarkedCellLeaf(editor, leaf, path)).map(([leaf]) => leaf) : Range.isExpanded(editor.selection)
     ? [
         ...Editor.fragment(editor, editor.selection).flatMap(node => Array.from(Node.texts(node)).map(([leaf]) => leaf)).filter(leaf => leaf.text.length),
         ...inlineMathLeaves(editor, editor.selection).map(({ leaf }) => leaf),
@@ -47,8 +47,8 @@ export function applyTextColor(editor: Editor, color: string | null) {
   if (formatSelectedTableCells(editor, selected => {
     for (const [leaf, path] of selectedCellTextEntries(editor, selected)) {
       const style = withTextColor(leaf.inlineStyle, color)
-      if (style) Transforms.setNodes(editor, { inlineStyle: style }, { at: path })
-      else Transforms.unsetNodes(editor, 'inlineStyle', { at: path })
+      if (style) Transforms.setNodes(editor, { inlineStyle: style }, { at: path, voids: true })
+      else Transforms.unsetNodes(editor, 'inlineStyle', { at: path, voids: true })
     }
   })) return
   if (Range.isCollapsed(editor.selection)) {

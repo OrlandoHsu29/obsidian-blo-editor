@@ -16,7 +16,7 @@ export function clearFormatting(editor: Editor) {
       restoreInlineMathText(editor, at)
     }
     for (const [, path] of selectedCellTextEntries(editor, selected)) {
-      Transforms.unsetNodes(editor, ['bold','italic','underline','strike','code','highlight','inlineStyle','kbd','sup','sub'], { at: path })
+      Transforms.unsetNodes(editor, ['bold','italic','underline','strike','code','highlight','inlineStyle','kbd','sup','sub'], { at: path, voids: true })
     }
   })) return
   // A clicked formula has a collapsed Slate range but represents a selected node.

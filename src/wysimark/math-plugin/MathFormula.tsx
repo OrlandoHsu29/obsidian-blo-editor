@@ -12,6 +12,7 @@ import { loadFormulaRenderer, renderFormula } from "./render-formula"
 import { inlineStyleProps } from "../../blocks/typography"
 import { startPointerSelection } from "../../blocks/pointer-selection"
 import { getTableAxisSelection, isTableCellEditing, subscribeTableAxisSelection, tableCellSelection } from "../table-plugin/cell-selection"
+import { startMathInputDrag } from "./input-drag"
 
 export function MathFormula({ element, attributes, children }: Omit<RenderElementProps, "element"> & { element: MathElement }) {
   const editor = useSlateStatic(), readOnly = useReadOnly(), selected = useSelected()
@@ -23,6 +24,7 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
   const editing = editingHeight !== undefined && !readOnly
   const sourceLabel = useId()
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  const stopInputDrag = useRef<(() => void) | null>(null)
   const preview = useRef<HTMLSpanElement>(null), changed = useRef(false)
   const wrapper = useRef<HTMLElement | null>(null)
   const [failed, setFailed] = useState(false)
@@ -46,10 +48,18 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
   }
   useLayoutEffect(() => { setSource(element.latex) }, [element.latex])
   useLayoutEffect(() => {
-    if (!editing) return
+    if (!editing) {
+      stopInputDrag.current?.()
+      stopInputDrag.current = null
+      return
+    }
     changed.current = false
     input.current?.focus({ preventScroll: true })
     input.current?.setSelectionRange(element.latex.length, element.latex.length)
+    return () => {
+      stopInputDrag.current?.()
+      stopInputDrag.current = null
+    }
   }, [editing])
   useEffect(() => {
     if (editing || !preview.current) return
@@ -139,7 +149,10 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     onBeforeInput: (event: React.FormEvent) => event.stopPropagation(),
     onInput: (event: React.FormEvent) => event.stopPropagation(),
     onPaste: (event: React.ClipboardEvent) => event.stopPropagation(),
-    onMouseDown: (event: React.MouseEvent) => event.stopPropagation(),
+    onMouseDown: (event: React.MouseEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      stopInputDrag.current?.()
+      stopInputDrag.current = startMathInputDrag(event.currentTarget, event)
+    },
     onKeyDown: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       event.stopPropagation()
       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return

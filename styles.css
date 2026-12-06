@@ -602,6 +602,8 @@
 .blo-math input:placeholder-shown { width:calc(5ch + 2 * var(--blo-math-input-padding) + 2px); min-width:0; }
 .blo-math textarea { display:block; width:100%; padding:8px; border:0; border-radius:inherit; text-align:center; align-content:safe center; resize:vertical; }
 .blo-math.is-invalid .blo-math-preview { color:var(--text-error); font-family:var(--font-monospace); }
+.blo-math-input-dragging .wysimark-editor { user-select:none; -webkit-user-select:none; }
+.blo-math-input-dragging .blo-math.is-editing :is(input,textarea) { user-select:text; -webkit-user-select:text; }
 .wysimark-editor table[data-cell-selection="true"] .blo-math.is-selected { outline:none; }
 
 .wysimark-editor blockquote {

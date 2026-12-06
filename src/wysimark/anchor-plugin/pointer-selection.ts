@@ -56,7 +56,8 @@ export function trackLinkIconSelection(editor: Editor, event: MouseEvent<HTMLEle
   if (event.defaultPrevented || isPointerSelecting(editor) || editor.wysimark.readOnly || event.button !== 0 || event.detail > 1 ||
     event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return
   const host = event.currentTarget, doc = host.ownerDocument, win = doc.defaultView!
-  if((event.target as HTMLElement|null)?.closest?.(mediaContentSelector))return
+  const target = event.target as HTMLElement | null
+  if (target?.closest?.(`${mediaContentSelector},input,textarea,select,.blo-math.is-editing`)) return
   const x = event.clientX, y = event.clientY
   const initialSelection = doc.getSelection()
   // A press within the painted range can start a native text move.

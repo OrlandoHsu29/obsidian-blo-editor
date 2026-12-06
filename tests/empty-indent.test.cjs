@@ -509,3 +509,35 @@ for(const type of ['ordered-list-item','unordered-list-item','task-list-item'])f
  e.deleteBackward('character');assert.equal(blockDepth(e.children[0]),1);e.undo();
  e.undo();assert.equal(e.children[0].type,'block-quote');e.undo();assert.deepEqual(e.children,before);
 });
+
+test('pressing Enter with an expanded selection inside a numbered heading splits into two sibling numbered headings',()=>{
+ const e=fixture([
+  {type:'ordered-list-item',depth:0,blockChildren:true,children:[{type:'heading',level:2,children:[{text:'工程落地实战：测试点、分段上电与自查清单'}]}]},
+  p('Q1: 画原理图时，电源系统必须预留哪两类“致命设计”？'),
+ ]);
+ Transforms.select(e,{anchor:{path:[0,0,0],offset:6},focus:{path:[0,0,0],offset:7}});
+ e.insertBreak();
+ assert.equal(e.children.length,3);
+ assert.equal(e.children[0].type,'ordered-list-item');
+ assert.equal(e.children[0].children.length,1);
+ assert.equal(e.children[0].children[0].type,'heading');
+ assert.equal(Node.string(e.children[0]),'工程落地实战');
+ assert.equal(blockDepth(e.children[0]),0);
+ assert.equal(e.children[1].type,'ordered-list-item');
+ assert.equal(e.children[1].__numbering,'continue');
+ assert.equal(e.children[1].children.length,1);
+ assert.equal(e.children[1].children[0].type,'heading');
+ assert.equal(Node.string(e.children[1]),'测试点、分段上电与自查清单');
+ assert.equal(blockDepth(e.children[1]),0);
+ // Selecting through the end of a numbered heading deletes the selection and inserts a body paragraph below.
+ const endCase=fixture([
+  p('parent'),
+  {type:'ordered-list-item',depth:1,__subtitle:true,blockChildren:true,children:[{type:'heading',level:5,__subtitle:true,children:[{text:'标题正文'}]}]},
+ ]);
+ Transforms.select(endCase,{anchor:{path:[1,0,0],offset:2},focus:{path:[1,0,0],offset:4}});
+ endCase.insertBreak();
+ assert.equal(endCase.children.length,3);
+ assert.equal(Node.string(endCase.children[1]),'标题');
+ assert.equal(endCase.children[2].type,'paragraph');
+ assert.equal(blockDepth(endCase.children[2]),blockDepth(endCase.children[1]));
+});

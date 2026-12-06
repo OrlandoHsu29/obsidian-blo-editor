@@ -762,7 +762,7 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 .blo-math[data-blo-math="block"] { border-radius:calc(var(--radius-s) + 4px); }
 .blo-math[data-blo-math="block"] > .blo-math-surface { border-radius:inherit; }
 .wysimark-block:is([data-block-dragging="true"],[data-block-selected="true"]) > .blo-math[data-blo-math="block"] { background:var(--blo-block-highlight-color); }
-.blo-math-preview { display:inline-block; min-width:1em; cursor:text; contain:layout style; }
+.blo-math-preview { display:inline-block; min-width:1em; cursor:text; contain:style; }
 .blo-math .blo-math-placeholder,.blo-math :is(input,textarea)::placeholder { color:var(--text-faint); opacity:1; }
 .blo-math.--italic .blo-math-preview mjx-container * { font-style:italic; }
 .blo-math.--bold .blo-math-preview mjx-container * { font-weight:700; }

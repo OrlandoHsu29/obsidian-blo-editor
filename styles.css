@@ -294,6 +294,7 @@
 
 /* Container styling */
 .wysimark-container {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -320,10 +321,12 @@
     border-radius: 10px;
     top: 12px;
 }
-/* Seamless loading mask while Glimmer Memo switches from raw MarkdownView to BloView. */
+/* Seamless loading overlay while opening or switching to a Blo note (workspace & Glimmer Memo). */
+.workspace-leaf-content[data-type="markdown"].blo-note-switching,
 body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-type="markdown"]:not(.blo-memo-native) {
     position: relative;
 }
+.workspace-leaf-content[data-type="markdown"].blo-note-switching::after,
 body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-type="markdown"]:not(.blo-memo-native)::after {
     content: "";
     position: absolute;
@@ -332,6 +335,7 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
     background: var(--background-primary);
     pointer-events: none;
 }
+.workspace-leaf-content[data-type="markdown"].blo-note-switching::before,
 body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-type="markdown"]:not(.blo-memo-native)::before {
     content: "";
     position: absolute;
@@ -344,10 +348,10 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
     border-radius: 50%;
     border: 2px solid color-mix(in srgb, var(--text-faint) 35%, transparent);
     border-top-color: var(--interactive-accent);
-    animation: blo-memo-spin 650ms linear infinite;
+    animation: blo-loading-spin 650ms linear infinite;
     pointer-events: none;
 }
-.blo-memo-loading-mask {
+.blo-loading-mask {
     position: absolute;
     inset: 0;
     z-index: 40;
@@ -357,24 +361,25 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
     background: var(--background-primary);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 180ms ease-out;
+    transition: opacity 160ms ease-out;
 }
-.blo-memo-loading-mask.is-visible {
+.blo-loading-mask.is-visible {
     opacity: 1;
     transition: none;
 }
-.blo-memo-loading-spinner {
+.blo-loading-spinner {
     width: 24px;
     height: 24px;
     border-radius: 50%;
     border: 2px solid color-mix(in srgb, var(--text-faint) 35%, transparent);
     border-top-color: var(--interactive-accent);
-    animation: blo-memo-spin 650ms linear infinite;
+    animation: blo-loading-spin 650ms linear infinite;
 }
-@keyframes blo-memo-spin { to { transform: rotate(360deg); } }
+@keyframes blo-loading-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-    .blo-memo-loading-mask { transition: none; }
-    .blo-memo-loading-spinner,
+    .blo-loading-mask { transition: none; }
+    .blo-loading-spinner,
+    .workspace-leaf-content[data-type="markdown"].blo-note-switching::before,
     body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-type="markdown"]:not(.blo-memo-native)::before { animation: none; }
 }
 

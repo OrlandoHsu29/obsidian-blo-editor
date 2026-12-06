@@ -453,49 +453,53 @@ function KnowledgeSpaceContainer({
   memoPanel: boolean;
 }) {
   const fileKey = file ? `${file.path}-${reloadKey}` : null;
+  const [mountedKey, setMountedKey] = React.useState<string | null>(null);
   const [revealedKey, setRevealedKey] = React.useState<string | null>(null);
   const maskHostRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (!memoPanel || !fileKey || loading) return;
-    const win = maskHostRef.current?.ownerDocument.defaultView ?? window;
-    let frame2 = 0;
-    const frame1 = win.requestAnimationFrame(() => {
-      frame2 = win.requestAnimationFrame(() => setRevealedKey(fileKey));
-    });
-    return () => {
-      win.cancelAnimationFrame(frame1);
-      if (frame2) win.cancelAnimationFrame(frame2);
-    };
-  }, [memoPanel, fileKey, loading]);
-  const showMemoMask = memoPanel && (!file || loading || revealedKey !== fileKey);
 
-  if (!file) {
-    return (
-      <>
-        {!memoPanel && <EmptyState loading={loading} fileName={openingFileName} />}
-        {memoPanel && <div ref={maskHostRef} className="blo-memo-loading-mask is-visible" aria-hidden="true"><span className="blo-memo-loading-spinner" /></div>}
-      </>
-    );
+  // Paint the loading overlay first, then mount Slate on the next frame so heavy
+  // Markdown parsing and initial DOM creation happen behind a visible transition.
+  React.useEffect(() => {
+    if (!fileKey || loading) return;
+    if (mountedKey === fileKey) return;
+    const win = maskHostRef.current?.ownerDocument.defaultView ?? window;
+    const frame = win.requestAnimationFrame(() => setMountedKey(fileKey));
+    return () => win.cancelAnimationFrame(frame);
+  }, [fileKey, loading, mountedKey]);
+
+  React.useEffect(() => {
+    if (!fileKey || loading || mountedKey !== fileKey) return;
+    if (revealedKey === fileKey) return;
+    const win = maskHostRef.current?.ownerDocument.defaultView ?? window;
+    const frame = win.requestAnimationFrame(() => setRevealedKey(fileKey));
+    return () => win.cancelAnimationFrame(frame);
+  }, [fileKey, loading, mountedKey, revealedKey]);
+
+  const showLoadingMask = loading || (!!fileKey && revealedKey !== fileKey);
+  const shouldMountEditor = !!file && !!fileKey && mountedKey === fileKey;
+
+  if (!file && !loading) {
+    return <EmptyState loading={false} fileName={openingFileName} />;
   }
 
   return (
     <>
-      <KnowledgeSpaceEditorComponent
-        key={fileKey!}
-        initialValue={content}
-        onChange={onChange}
-        plugin={plugin}
-        connectEditor={connectEditor}
-        file={file}
-        onImageSave={onImageSave}
-        readOnly={readOnly}
-        memoPanel={memoPanel}
-      />
-      {memoPanel && (
-        <div ref={maskHostRef} className={`blo-memo-loading-mask${showMemoMask ? ' is-visible' : ''}`} aria-hidden="true">
-          <span className="blo-memo-loading-spinner" />
-        </div>
+      {shouldMountEditor && (
+        <KnowledgeSpaceEditorComponent
+          key={fileKey!}
+          initialValue={content}
+          onChange={onChange}
+          plugin={plugin}
+          connectEditor={connectEditor}
+          file={file!}
+          onImageSave={onImageSave}
+          readOnly={readOnly}
+          memoPanel={memoPanel}
+        />
       )}
+      <div ref={maskHostRef} className={`blo-loading-mask${showLoadingMask ? ' is-visible' : ''}`} aria-hidden="true">
+        <span className="blo-loading-spinner" />
+      </div>
     </>
   );
 }
@@ -850,9 +854,10 @@ export class BloView extends FileView {
     // Markdown-to-Blo handler for drawings and files outside the editing scope.
     const file = state.file ? this.app.vault.getAbstractFileByPath(state.file) : null;
     this.stateReady = true;
-    this.openingFile = file instanceof TFile && file.path !== this.currentFile?.path ? file : null;
-    if (!this.currentFile) this.renderEditor();
-    if (file instanceof TFile && (isDrawingFile(this.app, file) || (this.plugin.settings.restrictExistingBloTabs && !this.plugin.isFileInEditingScope(file) && !this.plugin.isMemoPanelLeaf(this.leaf, file) && !this.plugin.isPdfExportLeaf(this.leaf)))) {
+    const redirecting = file instanceof TFile && (isDrawingFile(this.app, file) || (this.plugin.settings.restrictExistingBloTabs && !this.plugin.isFileInEditingScope(file) && !this.plugin.isMemoPanelLeaf(this.leaf, file) && !this.plugin.isPdfExportLeaf(this.leaf)));
+    this.openingFile = !redirecting && file instanceof TFile && file.path !== this.currentFile?.path ? file : null;
+    if (this.openingFile || !this.currentFile) this.renderEditor();
+    if (redirecting) {
       // Finish Obsidian's current view assignment first; a nested switch is
       // otherwise overwritten when the outer setViewState call completes.
       this.viewRedirect = window.setTimeout(() => {
@@ -1081,7 +1086,7 @@ export class BloView extends FileView {
     }
     this.openingFile = file;
     this.stateReady = true;
-    if (!this.currentFile) this.renderEditor();
+    this.renderEditor();
 
     // Save previous file before switching
     if (this.currentFile && this.isDirty) {

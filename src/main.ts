@@ -490,6 +490,8 @@ export default class BloEditorPlugin extends Plugin {
       (this.settings.restrictExistingBloTabs && outsideScope) ||
       !(leaf.view instanceof MarkdownView) || leaf.view.file?.path !== file.path) return;
     const mode = leaf.view.getMode();
+    const maskedContainer = !outsideScope ? leaf.view.containerEl : null;
+    maskedContainer?.addClass('blo-note-switching');
     this.openingLeaves.add(leaf);
     try {
       await leaf.view.save();
@@ -505,6 +507,7 @@ export default class BloEditorPlugin extends Plugin {
       }
       if (this.disposed || memoPanel !== this.isMemoPanelLeaf(leaf, file) || memoPanel && (!this.settings.enableMemoPanel || !memoPanelEnabled(this.app)) ||
         (!this.settings.preferRichEditing && !memoPanel) || (this.settings.restrictExistingBloTabs && outsideScope) || this.nativeLeaves.has(leaf) || isDrawingFile(this.app, file) || !(leaf.view instanceof MarkdownView) || leaf.view.file?.path !== file.path) return;
+      leaf.view.containerEl.addClass('blo-note-switching');
       const navigation = takeNativeNavigation(leaf, file.path);
       await leaf.setViewState({ type: VIEW_TYPE_BLO, state: { file: file.path, mode }, active: leaf === this.app.workspace.activeLeaf }, navigation);
     } catch (error) {
@@ -512,6 +515,8 @@ export default class BloEditorPlugin extends Plugin {
       if (memoPanel && leaf.view instanceof MarkdownView) leaf.view.containerEl.addClass('blo-memo-native');
       console.error('Blo Editor: could not restore rich editor', error);
     } finally {
+      maskedContainer?.removeClass('blo-note-switching');
+      if (leaf.view instanceof MarkdownView) leaf.view.containerEl.removeClass('blo-note-switching');
       this.openingLeaves.delete(leaf);
       // The host may attach its marker while the native save is in flight.
       if (!this.disposed && !memoPanel && this.isMemoPanelLeaf(leaf, file)) void this.openRichByDefault(leaf, file);

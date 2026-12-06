@@ -544,6 +544,9 @@ export class BloView extends FileView {
   private presentation: PresentationMode | null = null;
   private presentationPreviousMode: boolean | undefined;
   private presentationScrollCleanup: (() => void) | null = null;
+  private presentationTransitionToken = 0;
+  private presentationTransitionFrame: number | null = null;
+  private presentationTransitionTimer: number | null = null;
   private findBar: FindBar | null = null;
   showSearch(replace = false) {
     if (replace) this.findBar?.open(true);
@@ -796,6 +799,7 @@ export class BloView extends FileView {
     const source = this.currentFile;
     await this.presentation?.exit();
     this.presentationScrollCleanup?.(); this.presentationScrollCleanup = null;
+    this.clearPresentationTransition();
     if (this.blockNavigationTimer !== null) window.clearTimeout(this.blockNavigationTimer);
     this.blockNavigationTimer = null;
     this.clearSearchFlash();
@@ -836,6 +840,7 @@ export class BloView extends FileView {
   async onLoadFile(file: TFile) { await this.loadContent(file); }
   async onUnloadFile(_file: TFile) {
     await this.presentation?.exit(); this.presentationScrollCleanup?.(); this.presentationScrollCleanup = null;
+    this.clearPresentationTransition();
     const source = this.currentFile;
     await this.saveFile(); this.currentFile = null; this.renderEditor();
     if (source) notifyAttachmentNoteClosed(this.app, source.path);
@@ -887,6 +892,53 @@ export class BloView extends FileView {
     this.readOnly = !this.readOnly; this.updateModeUI(); this.renderEditor();
     this.app.workspace.requestSaveLayout();
   }
+  private beginPresentationTransition(): number {
+    const token = ++this.presentationTransitionToken;
+    this.cancelPresentationTransitionCallbacks();
+    this.contentEl.addClass('blo-presentation-transitioning');
+    const win = this.contentEl.ownerDocument.defaultView ?? window;
+    this.presentationTransitionTimer = win.setTimeout(() => {
+      if (this.presentationTransitionToken !== token) return;
+      this.presentationTransitionTimer = null;
+      this.contentEl.removeClass('blo-presentation-transitioning');
+    }, 1500);
+    return token;
+  }
+  private schedulePresentationTransition(token: number, run: () => void) {
+    const win = this.contentEl.ownerDocument.defaultView ?? window;
+    if (this.presentationTransitionFrame !== null) win.cancelAnimationFrame(this.presentationTransitionFrame);
+    this.presentationTransitionFrame = win.requestAnimationFrame(() => {
+      this.presentationTransitionFrame = null;
+      if (this.presentationTransitionToken !== token) return;
+      run();
+    });
+  }
+  private finishPresentationTransition(token: number) {
+    if (this.presentationTransitionToken !== token) return;
+    const win = this.contentEl.ownerDocument.defaultView ?? window;
+    if (this.presentationTransitionFrame !== null) win.cancelAnimationFrame(this.presentationTransitionFrame);
+    this.presentationTransitionFrame = win.requestAnimationFrame(() => {
+      this.presentationTransitionFrame = null;
+      if (this.presentationTransitionToken !== token) return;
+      this.clearPresentationTransition();
+    });
+  }
+  private cancelPresentationTransitionCallbacks() {
+    const win = this.contentEl.ownerDocument.defaultView ?? window;
+    if (this.presentationTransitionFrame !== null) {
+      win.cancelAnimationFrame(this.presentationTransitionFrame);
+      this.presentationTransitionFrame = null;
+    }
+    if (this.presentationTransitionTimer !== null) {
+      win.clearTimeout(this.presentationTransitionTimer);
+      this.presentationTransitionTimer = null;
+    }
+  }
+  private clearPresentationTransition() {
+    this.presentationTransitionToken++;
+    this.cancelPresentationTransitionCallbacks();
+    this.contentEl.removeClass('blo-presentation-transitioning');
+  }
   async togglePresentation() {
     if (this.presentation) { await this.presentation.exit(); return; }
     if (!this.currentFile || !this.editor) return;
@@ -896,23 +948,51 @@ export class BloView extends FileView {
     const enteredAt = scroller ? capturePresentationScroll(scroller) : 0;
     let exitedAt = enteredAt;
     this.presentationPreviousMode = previousMode;
+    const enterToken = this.beginPresentationTransition();
     const controller = new PresentationMode(this.contentEl, () => {
       if (this.presentation !== controller) return;
       this.presentation = null; this.presentationPreviousMode = undefined; this.readOnly = previousMode;
-      this.updateModeUI(); this.renderEditor();
-      if (scroller?.isConnected) this.presentationScrollCleanup = restorePresentationScroll(scroller, exitedAt);
+      this.updateModeUI();
+      // Show the exit loading mask only after fullscreen has ended so it appears
+      // directly inside the normal workspace pane instead of flashing fullscreen first.
+      const token = this.beginPresentationTransition();
+      this.schedulePresentationTransition(token, () => {
+        if (this.currentFile !== file || this.presentation) return;
+        this.renderEditor();
+        if (scroller?.isConnected) {
+          this.presentationScrollCleanup = restorePresentationScroll(scroller, exitedAt, () => this.finishPresentationTransition(token));
+        } else {
+          this.finishPresentationTransition(token);
+        }
+      });
     }, () => {
       this.presentationScrollCleanup?.(); this.presentationScrollCleanup = null;
+      this.clearPresentationTransition();
       if (scroller?.isConnected) exitedAt = capturePresentationScroll(scroller);
     });
     this.presentation = controller;
     try {
       await Promise.all([this.saveFile(), controller.enter()]);
       if (this.presentation === controller && this.currentFile === file) {
-        this.readOnly = true; this.updateModeUI(); this.renderEditor();
-        if (scroller?.isConnected) this.presentationScrollCleanup = restorePresentationScroll(scroller, enteredAt);
+        this.readOnly = true; this.updateModeUI();
+        this.schedulePresentationTransition(enterToken, () => {
+          if (this.presentation !== controller || this.currentFile !== file) return;
+          this.renderEditor();
+          if (scroller?.isConnected) {
+            this.presentationScrollCleanup = restorePresentationScroll(scroller, enteredAt, () => this.finishPresentationTransition(enterToken));
+          } else {
+            this.finishPresentationTransition(enterToken);
+          }
+        });
+      } else if (this.presentationTransitionToken === enterToken) {
+        this.clearPresentationTransition();
       }
-    } catch (error) { await controller.exit(); new Notice(ui('无法进入演示模式') + ': ' + String(error).slice(0, 180)); }
+    } catch (error) {
+      await controller.exit();
+      this.clearPresentationTransition();
+      this.renderEditor();
+      new Notice(ui('无法进入演示模式') + ': ' + String(error).slice(0, 180));
+    }
   }
   /** Leave element fullscreen before navigating to a tab outside this note. */
   async exitPresentation(): Promise<void> { await this.presentation?.exit(); }

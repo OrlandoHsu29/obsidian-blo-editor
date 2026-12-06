@@ -363,9 +363,14 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
     pointer-events: none;
     transition: opacity 160ms ease-out;
 }
-.blo-loading-mask.is-visible {
+.blo-loading-mask.is-visible,
+.wysimark-container.blo-presentation-transitioning .blo-loading-mask {
     opacity: 1;
     transition: none;
+}
+.blo-presentation .blo-loading-mask {
+    position: fixed;
+    z-index: 120;
 }
 .blo-loading-spinner {
     width: 24px;

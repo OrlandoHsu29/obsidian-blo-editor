@@ -15,7 +15,11 @@ export function capturePresentationScroll(scroller: HTMLElement): PresentationSc
 }
 
 /** Preserve visible content while fullscreen reflow settles; yield to user input. */
-export function restorePresentationScroll(scroller: HTMLElement, position: number | PresentationScroll): () => void {
+export function restorePresentationScroll(
+  scroller: HTMLElement,
+  position: number | PresentationScroll,
+  onSettled?: () => void,
+): () => void {
   const win = scroller.ownerDocument.defaultView!, doc = scroller.ownerDocument
   const saved = typeof position === 'number' ? { top: position } : position
   const apply = () => {
@@ -30,26 +34,28 @@ export function restorePresentationScroll(scroller: HTMLElement, position: numbe
   const anchoring = scroller.style.overflowAnchor
   let frame = 0, timer = 0, disposed = false
   scroller.style.overflowAnchor = 'none'
-  const dispose = () => {
+  const dispose = (notify: boolean) => {
     if (disposed) return
     disposed = true; observer.disconnect(); win.cancelAnimationFrame(frame); win.clearTimeout(timer); win.clearTimeout(limit)
     scroller.style.overflowAnchor = anchoring
-    scroller.removeEventListener('wheel', dispose); scroller.removeEventListener('pointerdown', dispose); doc.removeEventListener('keydown', dispose, true)
+    scroller.removeEventListener('wheel', interrupt); scroller.removeEventListener('pointerdown', interrupt); doc.removeEventListener('keydown', interrupt, true)
+    if (notify) onSettled?.()
   }
+  const interrupt = () => dispose(true)
   const schedule = () => {
     if (frame || disposed) return
     frame = win.requestAnimationFrame(() => {
       frame = 0
-      if (!scroller.isConnected) { dispose(); return }
+      if (!scroller.isConnected) { dispose(true); return }
       apply()
       win.clearTimeout(timer)
-      timer = win.setTimeout(() => { if (scroller.isConnected) apply(); dispose() }, 120)
+      timer = win.setTimeout(() => { if (scroller.isConnected) apply(); dispose(true) }, 120)
     })
   }
-  const observer = new win.ResizeObserver(schedule), limit = win.setTimeout(dispose, 1000)
+  const observer = new win.ResizeObserver(schedule), limit = win.setTimeout(() => dispose(true), 1000)
   observer.observe(scroller)
   const content = scroller.querySelector<HTMLElement>('[data-slate-editor]'); if (content) observer.observe(content)
-  scroller.addEventListener('wheel', dispose, { passive: true }); scroller.addEventListener('pointerdown', dispose); doc.addEventListener('keydown', dispose, true)
+  scroller.addEventListener('wheel', interrupt, { passive: true }); scroller.addEventListener('pointerdown', interrupt); doc.addEventListener('keydown', interrupt, true)
   schedule()
-  return dispose
+  return () => dispose(false)
 }

@@ -48,6 +48,7 @@ import { clearTableCellTextDrag, tableTextDropAllowed } from './wysimark/table-p
 import { clearTextDrag } from './blocks/text-drag';
 import { COPY_AS_AI_QUOTE_COMMAND, prepareAiQuote } from './ai-quote';
 import { addSelectionContextAction } from './selection-context-menu';
+import { trackEditorResize } from './shared-observers';
 
 export const VIEW_TYPE_BLO = 'blo-view';
 const noteSync = new NoteSync();
@@ -537,6 +538,7 @@ export class BloView extends FileView {
   /** True while this view lives in Glimmer Memo's quick memo popout. */
   memoPanel = false;
   private memoPanelObserver: MutationObserver | null = null;
+  private stopResizeTracking: (() => void) | null = null;
   private windowFocusHandler: (() => void) | null = null;
   private windowFocusFrame: number | null = null;
   private lastEditorMarkdown = '';
@@ -763,6 +765,7 @@ export class BloView extends FileView {
 
     // Create React root
     this.root = createRoot(this.reactContainer);
+    this.stopResizeTracking = trackEditorResize(contentEl);
     this.watchMemoPanel();
     this.registerDomEvent(contentEl, 'focusin', () => this.syncOnFocus());
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => this.handleActiveLeafChange(leaf)));
@@ -809,6 +812,8 @@ export class BloView extends FileView {
     }
     this.memoPanelObserver?.disconnect();
     this.memoPanelObserver = null;
+    this.stopResizeTracking?.();
+    this.stopResizeTracking = null;
     if (this.windowFocusFrame !== null) {
       popoutDocument(this.leaf)?.defaultView?.cancelAnimationFrame(this.windowFocusFrame);
       this.windowFocusFrame = null;

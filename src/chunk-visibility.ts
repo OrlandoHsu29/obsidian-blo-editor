@@ -1,3 +1,5 @@
+import { isViewportResizing, observeResizeSettled } from './shared-observers'
+
 type Chunk = { height?: number; skipped: boolean }
 const registries = new WeakMap<Document, ReturnType<typeof createChunkVisibilityRegistry>>()
 
@@ -19,9 +21,9 @@ export function createChunkVisibilityRegistry(doc: Document) {
     }
     deferred.clear()
   }
-  const foldTransitioning = () => !!doc.documentElement?.classList?.contains('blo-fold-transitioning')
+  const shouldDefer = () => !!doc.documentElement?.classList?.contains('blo-fold-transitioning') || isViewportResizing(doc)
   const observer = new doc.defaultView!.ResizeObserver(entries => {
-    const deferring = foldTransitioning()
+    const deferring = shouldDefer()
     for (const { target, contentRect } of entries) {
       const root = target as HTMLElement, chunk = chunks.get(root)
       if (!chunk || chunk.skipped || contentRect.width <= 0 || chunk.height === contentRect.height) continue
@@ -34,12 +36,14 @@ export function createChunkVisibilityRegistry(doc: Document) {
     const root = event.currentTarget as HTMLElement, chunk = chunks.get(root)
     if (chunk) chunk.skipped = (event as Event & { skipped: boolean }).skipped
   }
-  let listeningFoldEnd = false
+  let listening = false
+  let stopResizeSettled: (() => void) | undefined
   return {
     add(root: HTMLElement) {
-      if (!listeningFoldEnd && typeof doc.addEventListener === 'function') {
-        listeningFoldEnd = true
-        doc.addEventListener('blo-fold-transition-end', flushDeferred)
+      if (!listening) {
+        listening = true
+        if (typeof doc.addEventListener === 'function') doc.addEventListener('blo-fold-transition-end', flushDeferred)
+        stopResizeSettled = observeResizeSettled(doc, flushDeferred)
       }
       chunks.set(root, { skipped: false })
       observer.observe(root)
@@ -51,9 +55,11 @@ export function createChunkVisibilityRegistry(doc: Document) {
         deferred.delete(root)
         if (!chunks.size) {
           observer.disconnect()
-          if (listeningFoldEnd) {
-            listeningFoldEnd = false
-            doc.removeEventListener('blo-fold-transition-end', flushDeferred)
+          if (listening) {
+            listening = false
+            if (typeof doc.removeEventListener === 'function') doc.removeEventListener('blo-fold-transition-end', flushDeferred)
+            stopResizeSettled?.()
+            stopResizeSettled = undefined
           }
         }
       }

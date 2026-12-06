@@ -169,3 +169,118 @@ export const observeDocumentPointerUp = createSharedEventRegistry((doc, fire) =>
   doc.addEventListener('pointerup', fire, true)
   return () => doc.removeEventListener('pointerup', fire, true)
 })
+
+export const RESIZE_SETTLE_MS = 200
+
+type ResizeGateState = {
+  active: boolean
+  deadline: number
+  timer: number
+  settled: Set<VoidCallback>
+  stopPointerUp?: () => void
+}
+
+const resizeGates = new WeakMap<Document, ResizeGateState>()
+
+function getResizeGate(doc: Document): ResizeGateState {
+  let state = resizeGates.get(doc)
+  if (!state) {
+    state = { active: false, deadline: 0, timer: 0, settled: new Set() }
+    resizeGates.set(doc, state)
+  }
+  return state
+}
+
+function finishResizeGate(doc: Document, state: ResizeGateState) {
+  const win = doc.defaultView
+  if (win && state.timer) {
+    win.clearTimeout(state.timer)
+    state.timer = 0
+  }
+  state.stopPointerUp?.()
+  state.stopPointerUp = undefined
+  if (!state.active) return
+  state.active = false
+  state.deadline = 0
+  doc.documentElement?.classList?.remove('blo-resizing')
+  for (const fn of Array.from(state.settled)) fn()
+}
+
+/** True while this document's window or an editor pane is actively changing width. */
+export function isViewportResizing(doc: Document | null | undefined): boolean {
+  return !!doc && !!resizeGates.get(doc)?.active
+}
+
+/**
+ * Enter or extend the document-wide resize gate. While active, non-essential
+ * layout observers defer DOM writes until width stabilizes.
+ */
+export function markViewportResizing(doc: Document, settleMs = RESIZE_SETTLE_MS): void {
+  const win = doc.defaultView
+  if (!win) return
+  const state = getResizeGate(doc)
+  const now = win.performance?.now?.() ?? Date.now()
+  state.deadline = Math.max(state.deadline, now + settleMs)
+  if (!state.active) {
+    state.active = true
+    doc.documentElement?.classList?.add('blo-resizing')
+    state.stopPointerUp = observeDocumentPointerUp(doc, () => {
+      if (!state.active) return
+      const releaseNow = win.performance?.now?.() ?? Date.now()
+      state.deadline = Math.min(state.deadline, releaseNow + 32)
+      if (state.timer) win.clearTimeout(state.timer)
+      state.timer = win.setTimeout(() => checkSettle(), 32)
+    })
+  }
+  const checkSettle = () => {
+    state.timer = 0
+    const currentNow = win.performance?.now?.() ?? Date.now()
+    const remaining = state.deadline - currentNow
+    if (remaining > 4) {
+      state.timer = win.setTimeout(checkSettle, remaining)
+      return
+    }
+    finishResizeGate(doc, state)
+  }
+  if (state.timer) win.clearTimeout(state.timer)
+  state.timer = win.setTimeout(checkSettle, Math.max(16, state.deadline - now))
+}
+
+/** Run a callback once active viewport/pane resizing settles. */
+export function observeResizeSettled(doc: Document, callback: VoidCallback): () => void {
+  const state = getResizeGate(doc)
+  state.settled.add(callback)
+  return () => {
+    state.settled.delete(callback)
+  }
+}
+
+/**
+ * Watch an editor view container for horizontal width changes (window resize,
+ * sidebar toggle, split drag) and drive the shared document resize gate.
+ */
+export function trackEditorResize(container: HTMLElement): () => void {
+  const doc = container.ownerDocument
+  const win = doc?.defaultView
+  if (!doc || !win) return () => {}
+  let lastContainerWidth = Math.round(container.clientWidth)
+  let lastWindowWidth = win.innerWidth
+  const stopContainer = observeElementResize(container, entry => {
+    const width = Math.round(entry?.contentRect?.width ?? container.clientWidth)
+    if (width <= 0) return
+    if (lastContainerWidth === 0) { lastContainerWidth = width; return }
+    if (width !== lastContainerWidth) {
+      lastContainerWidth = width
+      markViewportResizing(doc)
+    }
+  }, doc)
+  const stopWindow = observeWindowResize(doc, () => {
+    if (win.innerWidth === lastWindowWidth) return
+    lastWindowWidth = win.innerWidth
+    markViewportResizing(doc)
+  })
+  return () => {
+    stopContainer()
+    stopWindow()
+  }
+}

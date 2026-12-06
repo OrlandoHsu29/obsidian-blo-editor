@@ -1,4 +1,5 @@
 import { RefObject, useCallback, useLayoutEffect } from 'react'
+import { isViewportResizing, observeResizeSettled } from '../shared-observers'
 
 /** Ignore empty Slate boundary leaves and measure a real glyph on the first line. */
 export function firstTextRect(root: HTMLElement): DOMRect | undefined {
@@ -55,6 +56,7 @@ export function createFirstLineAlignmentRegistry(doc:Document) {
   const refresh=()=>targets.forEach((_target,root)=>schedule(root))
   const observer=new win.ResizeObserver(entries=>{
     const folding = !!doc.documentElement?.classList?.contains('blo-fold-transitioning')
+    const resizing = isViewportResizing(doc)
     entries.forEach(({target:element,contentRect})=>{
       const root=element as HTMLElement,target=targets.get(root);if(!target)return
       if(folding&&contentRect&&target.width===contentRect.width){
@@ -66,7 +68,7 @@ export function createFirstLineAlignmentRegistry(doc:Document) {
       }
       enqueue(root)
     })
-    if(!pending.size)return
+    if(!pending.size||resizing)return
     // Marker/handle offsets do not size the observed blocks. Read together,
     // then update before this frame paints instead of following one frame late.
     if(frame)win.cancelAnimationFrame(frame)
@@ -76,12 +78,13 @@ export function createFirstLineAlignmentRegistry(doc:Document) {
     // Scrolling changes viewport position, not the first line's local offset.
     // Reuse it until content, dimensions or fonts actually change.
     for(const {target,isIntersecting}of entries){const config=targets.get(target as HTMLElement);if(!config)continue;config.inViewport=isIntersecting;if(isIntersecting)enqueue(target as HTMLElement)}
-    request()
+    if(!isViewportResizing(doc))request()
   })
   // Width changes already reach the block observer; a window-wide sweep
   // repeats the work and queues roots that are not visible.
-  const attach=()=>{doc.fonts?.addEventListener('loadingdone',refresh)}
-  const detach=()=>{doc.fonts?.removeEventListener('loadingdone',refresh);if(frame)win.cancelAnimationFrame(frame);frame=0;pending.clear()}
+  let stopResizeSettled:(() => void)|undefined
+  const attach=()=>{doc.fonts?.addEventListener('loadingdone',refresh);stopResizeSettled=observeResizeSettled(doc,()=>{if(pending.size)request()})}
+  const detach=()=>{doc.fonts?.removeEventListener('loadingdone',refresh);stopResizeSettled?.();stopResizeSettled=undefined;if(frame)win.cancelAnimationFrame(frame);frame=0;pending.clear()}
   return {schedule,align,add:(root:HTMLElement,target:Target)=>{if(!targets.size)attach();target.inViewport=false;target.dirty=true;targets.set(root,target);if(!target.visibleOnly)observer.observe(root);visibility.observe(root);return()=>{if(!target.visibleOnly)observer.unobserve(root);visibility.unobserve(root);targets.delete(root);pending.delete(root);if(!targets.size)detach()}}}
 }
 function registry(doc:Document) {

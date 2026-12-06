@@ -1,5 +1,5 @@
 import { type RefObject, useLayoutEffect } from 'react'
-import { observeDocumentFonts, observeElementResize, observeWindowResize } from '../../shared-observers'
+import { isViewportResizing, observeDocumentFonts, observeElementResize, observeResizeSettled } from '../../shared-observers'
 
 const MEASURED_VARS = [
   '--blo-inline-baseline',
@@ -97,15 +97,29 @@ export function useContinuousInlineMarks(
       node.setAttribute('data-blo-continuous', 'true')
     }
     measure()
-    const win = node.ownerDocument.defaultView
-    const frame = win ? win.requestAnimationFrame(measure) : 0
-    const stopResize = observeElementResize(node, measure)
-    const stopWinResize = observeWindowResize(node.ownerDocument, measure)
-    const stopFonts = observeDocumentFonts(node.ownerDocument, measure)
+    const doc = node.ownerDocument
+    const win = doc.defaultView
+    let dirty = false
+    let frame = win ? win.requestAnimationFrame(measure) : 0
+    const scheduleMeasure = () => {
+      if (isViewportResizing(doc)) {
+        dirty = true
+        return
+      }
+      if (!win) { measure(); return }
+      if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; measure() })
+    }
+    const stopResize = observeElementResize(node, scheduleMeasure)
+    const stopResizeSettled = observeResizeSettled(doc, () => {
+      if (!dirty) return
+      dirty = false
+      measure()
+    })
+    const stopFonts = observeDocumentFonts(doc, scheduleMeasure)
     return () => {
       if (win && frame) win.cancelAnimationFrame(frame)
       stopResize()
-      stopWinResize()
+      stopResizeSettled()
       stopFonts()
     }
   }, [enabled, nodeRef, probeHostRef, ...extraDeps])

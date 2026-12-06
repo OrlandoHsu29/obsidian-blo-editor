@@ -23,7 +23,7 @@ test('simultaneous navigation and tab-change exits share one fullscreen transiti
 });
 test('laser marks follow document scroll while the cursor dot stays at the pointer',()=>{
  const scroller={scrollLeft:10,scrollTop:300},transforms=[],vertices=[];
- const context={clearRect(){},save(){},restore(){},translate(x,y){transforms.push([x,y])},beginPath(){},moveTo(x,y){vertices.push([x,y])},lineTo(){},closePath(){},fill(){}};
+ const context={clearRect(){},save(){},restore(){},translate(x,y){transforms.push([x,y])},beginPath(){},moveTo(x,y){vertices.push([x,y])},quadraticCurveTo(){},lineTo(){},closePath(){},fill(){}};
  const win={performance:{now:()=>100},requestAnimationFrame:()=>1,cancelAnimationFrame(){}};
  const host={ownerDocument:{defaultView:win},querySelector:()=>scroller};
  const mode=new PresentationMode(host,()=>{});mode.left=20;mode.top=30;mode.width=800;mode.height=600;

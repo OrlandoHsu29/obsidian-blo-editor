@@ -1,6 +1,6 @@
 import { setIcon } from 'obsidian'
 import { ui } from '../wysimark/utils/translations'
-import { LaserTrail, laserOutline } from './laser-trail'
+import { DEFAULT_LASER_COLOR, fillLaserOutline, LaserTrail } from './laser-trail'
 import { isDomElement } from '../dom-guards'
 import { registerPresentationExit } from './navigation'
 import { sliderToScale, scaleToSlider, snapToDefault, canResetZoom } from './zoom'
@@ -205,12 +205,9 @@ export class PresentationMode {
     context.clearRect(0, 0, this.width, this.height)
     context.save(); context.translate(-this.scrollX, -this.scrollY)
     const now = this.win.performance.now(), sample = this.trail.sample(now)
-    for (const { points, progress, cutoff } of sample.strokes) {
-      const outline = laserOutline(points, cutoff + this.trail.lifetime, this.trail.lifetime, progress)
-      if (!outline.length) continue
-      context.fillStyle = '#ff232d'; context.beginPath(); context.moveTo(outline[0].x, outline[0].y)
-      for (let i = 1; i < outline.length; i++) context.lineTo(outline[i].x, outline[i].y)
-      context.closePath(); context.fill()
+    context.fillStyle = DEFAULT_LASER_COLOR
+    for (const outline of sample.outlines) {
+      fillLaserOutline(context, outline)
     }
     context.restore()
     if (sample.active) this.schedule()

@@ -34,18 +34,18 @@ test('blur and unmount release drag protection, visual state and all point refer
  for(const blur of [false,true]){const f=fixture();f.dispatch('mousemove');assert.equal(Editor.pointRefs(f.e).size,1);assert.equal(f.classes.size,0);assert(f.overlayClasses.has('blo-pointer-passthrough'));if(blur)f.dispatch('win:blur');else f.cleanup();assert.equal(f.listeners.size,0);assert.equal(f.overlayClasses.size,0);assert.equal(Editor.pointRefs(f.e).size,0);assert.equal(isPointerSelecting(f.e),false);assert.equal(Range.isExpanded(f.e.selection),true);assert.equal(Node.string(f.e),'bodyTitleafter');f.cleanup()}
 });
 
-for (const type of ['unordered-list-item','ordered-list-item']) test(`dragging right from a ${type} marker selects the leading text`,()=>{
+for (const [type,interactive] of [['unordered-list-item',false],['ordered-list-item',true],['task-list-item',false],['task-list-item',true]]) test(`dragging right from a ${type} ${interactive?'interactive marker':'marker gap'} selects the leading text`,()=>{
  const f=fixture();f.cleanup();
- const item={type,depth:0,children:[{text:'Signal low'}]};
+ const item={type,depth:0,...(type==='task-list-item'?{checked:false}:{}),children:[{text:'Signal low'}]};
  f.e.children.push(item);
  f.setTarget({path:[1,0],offset:9});
  const box={getBoundingClientRect:()=>({left:30,right:52,top:12,bottom:33})};
  const li={node:item,querySelector:selector=>selector.includes('[data-list-marker]')?box:{getBoundingClientRect:()=>({left:58})}};
- const down={...f.event,type:'mousedown',button:0,detail:1,clientX:35,clientY:20,
-  target:{closest:selector=>selector.startsWith('li')?li:selector.startsWith('button.wysimark-list-number')&&type==='ordered-list-item'?box:null},stopPropagation(){}};
+ const down={...f.event,type:'mousedown',button:0,detail:1,clientX:interactive?35:55,clientY:20,
+  target:{closest:selector=>selector.startsWith('li')?li:selector.includes('button.wysimark-list-number')&&interactive?box:null},stopPropagation(){}};
  const before=f.e.selection;
  assert.equal(selectBoundaryFromPointer(f.e,down),true);
- if(type==='ordered-list-item'){
+ if(interactive){
   assert.deepEqual(f.e.selection,before);
   assert.equal(selectBoundaryFromPointer(f.e,{...down,type:'click'}),false);
  }

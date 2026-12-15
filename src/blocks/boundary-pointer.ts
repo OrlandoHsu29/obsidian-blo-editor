@@ -17,7 +17,8 @@ function listMarkerStart(editor: Editor, target: HTMLElement, x: number, y: numb
   if (x < bounds.left || x >= content.getBoundingClientRect().left ||
     y < bounds.top || y >= bounds.bottom) return
   const node = ReactEditor.toSlateNode(editor, item)
-  if (!Element.isElement(node) || (node.type !== 'unordered-list-item' && node.type !== 'ordered-list-item')) return
+  if (!Element.isElement(node) ||
+    (node.type !== 'unordered-list-item' && node.type !== 'ordered-list-item' && node.type !== 'task-list-item')) return
   return Editor.start(editor, ReactEditor.findPath(editor, node))
 }
 
@@ -25,18 +26,18 @@ function listMarkerStart(editor: Editor, target: HTMLElement, x: number, y: numb
 export function selectBoundaryFromPointer(editor: Editor, event: MouseEvent<HTMLElement>): boolean {
   if (editor.wysimark.readOnly || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false
   const target = event.target as HTMLElement
-  const numberButton = target.closest('button.wysimark-list-number:not(:disabled)')
-  // Only intercept the press on an ordered marker; a click still opens its menu.
-  if (numberButton ? event.type !== 'mousedown' :
+  const interactiveMarker = target.closest('button.wysimark-list-number:not(:disabled), li[data-task-checked] > [data-list-marker] svg')
+  // Only intercept the press on an interactive marker; a click still opens its menu or toggles its task.
+  if (interactiveMarker ? event.type !== 'mousedown' :
     target.closest('button,input,textarea,select,[role="menu"],[data-wysimark-toolbar],[data-wysimark-image-resize]')) return false
   const listStart = event.detail <= 1 && listMarkerStart(editor, target, event.clientX, event.clientY)
   if (listStart) {
     event.preventDefault()
     event.stopPropagation()
     if (event.type === 'mousedown') {
-      const selection = numberButton ? editor.selection ?? undefined : undefined
-      if (!numberButton) clearBlockSelection(editor)
-      startPointerSelection(editor, listStart, event, !numberButton, selection)
+      const selection = interactiveMarker ? editor.selection ?? undefined : undefined
+      if (!interactiveMarker) clearBlockSelection(editor)
+      startPointerSelection(editor, listStart, event, !interactiveMarker, selection)
     }
     return true
   }

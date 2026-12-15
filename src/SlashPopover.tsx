@@ -16,17 +16,17 @@ function sameSlashContext(a: SlashContext | null, b: SlashContext | null): boole
   return a === b || !!a && !!b && a.key === b.key && a.query === b.query
 }
 
-export function SlashPopover() {
+export function SlashPopover({ readOnly = false }: { readOnly?: boolean } = {}) {
   const editor = useSlateStatic(), focused = useEditorFocused(editor)
   const [dialog, setDialog] = useState<{kind: 'link' | 'attachment'; range: RangeRef} | null>(null)
   const context = useSlateSelector(
-    useCallback((ed: Editor) => (focused && !dialog ? getSlashContext(ed) : null), [focused, dialog]),
+    useCallback((ed: Editor) => (!readOnly && focused && !dialog ? getSlashContext(ed) : null), [readOnly, focused, dialog]),
     sameSlashContext,
   )
   const [dismissed, setDismissed] = useState('')
   const closeDialog = useCallback(() => { setDialog(null); ReactEditor.focus(editor) }, [editor])
   useEffect(() => () => { dialog?.range.unref() }, [dialog])
-  if (!dialog && (!context || context.key === dismissed)) return null
+  if (readOnly || (!dialog && (!context || context.key === dismissed))) return null
   return (
     <SlashPopoverActive
       editor={editor}

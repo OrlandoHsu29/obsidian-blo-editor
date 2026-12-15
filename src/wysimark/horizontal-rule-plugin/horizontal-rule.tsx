@@ -1,4 +1,4 @@
-import { useSelected } from "slate-react"
+import { useReadOnly, useSelected } from "slate-react"
 
 import { ConstrainedRenderElementProps } from "../sink"
 
@@ -10,11 +10,12 @@ export function HorizontalRule({
   children,
 }: ConstrainedRenderElementProps<HorizontalRuleElement>) {
   const selected = useSelected()
+  const readOnly = useReadOnly()
   return (
     <div {...attributes} draggable style={{ caretColor: "transparent" }}>
       {children}
       <div contentEditable={false}>
-        <$HorizontalRule className={selected ? "--selected" : ""} />
+        <$HorizontalRule className={selected && !readOnly ? "--selected" : ""} />
       </div>
     </div>
   )

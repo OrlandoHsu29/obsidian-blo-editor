@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react"
 import { Descendant, Editor } from "slate"
 import { HistoryEditor } from "slate-history"
-import { defaultScrollSelectionIntoView, RenderLeafProps, Slate } from "slate-react"
+import { defaultScrollSelectionIntoView, ReactEditor, RenderLeafProps, Slate } from "slate-react"
 import { isPointerSelecting } from '../../blocks/pointer-selection'
 import { clearTextDrag, dropTextDrag, startTextDrag, textDragOver } from '../../blocks/text-drag'
 import { takeBoundaryInputScroll } from '../../blocks/boundary'
@@ -16,6 +16,7 @@ import { useEditor } from "./useEditor"
 import { MarkdownChangeTracker } from "./markdown-change-tracker"
 import type { GetVaultFilePathsHandler, GetVaultImagePathsHandler } from "./types"
 import { SlashPopover } from '../../SlashPopover'
+import { notifyEditorFocusChange } from "./use-editor-focused"
 import { trackLinkIconSelection } from '../anchor-plugin/pointer-selection'
 import { prepareLinkBoundaryInput } from '../anchor-plugin/link-input'
 import { renderLinkInputText } from '../anchor-plugin/render-element/link-input-text'
@@ -69,6 +70,15 @@ export function Editable({
   const linkDragRef = useRef<(() => void) | undefined>(undefined)
   useEffect(() => () => linkDragRef.current?.(), [editor])
   useEffect(() => () => clearTextDrag(editor), [editor])
+  useEffect(() => {
+    if (!readOnly) return
+    // Flipping contentEditable off can drop native focus without firing blur,
+    // leaving Slate's focus flag stuck true in reading/presentation mode.
+    try {
+      if (ReactEditor.isFocused(editor)) ReactEditor.blur(editor)
+    } catch { /* Editable may not be mounted yet. */ }
+    notifyEditorFocusChange(editor)
+  }, [editor, readOnly])
   const clearPointerTarget = useCallback(() => { pointerTargetRef.current = null }, [])
   const scrollSelectionIntoView = useCallback((editor: Editor, range: globalThis.Range) => {
     const boundaryInput = takeBoundaryInputScroll(editor)
@@ -270,7 +280,7 @@ export function Editable({
         className={className}
         style={style}
       />
-      <SlashPopover />
+      <SlashPopover readOnly={readOnly} />
     </Slate>
   )
 }

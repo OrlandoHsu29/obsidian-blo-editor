@@ -2,7 +2,7 @@ import type { MouseEvent } from "react"
 import type { CSSProperties } from "react"
 import { selectionHasHeading } from '../../blocks/heading-policy'
 import { Descendant, Editor, Element, Node, Text, Transforms } from "slate"
-import { ReactEditor, useSlateStatic } from "slate-react"
+import { ReactEditor, useReadOnly, useSlateStatic } from "slate-react"
 import { useEditorFocused } from "../entry/use-editor-focused"
 import { isDomElement } from "../../dom-guards"
 
@@ -31,13 +31,15 @@ function BlockQuote({
 }: ConstrainedRenderElementProps<BlockQuoteElement>) {
   const editor = useSlateStatic()
   const callout = getCalloutInfo(element)
+  const readOnly = useReadOnly()
   // Both are hooks, so they must run on every render; `&&` would change the
   // hook order when focus or the selection changes (#310).
   const focused = useEditorFocused(editor)
   const selectionInside = useIsElementSelectionInside(element)
-  const isEditing = focused && selectionInside
+  const isEditing = !readOnly && focused && selectionInside
 
   function editBlock(event: MouseEvent) {
+    if (readOnly) return
     const target = event.target
     if (isDomElement(target) && (target as HTMLElement).closest(".wysimark-callout-body")) return
     event.preventDefault()

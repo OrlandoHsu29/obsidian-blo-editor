@@ -53,6 +53,10 @@ function subscribeFocused(editor: Editor, listener: () => void) {
   }
 }
 
+export function notifyEditorFocusChange(editor: Editor): void {
+  stores.get(editor)?.listeners.forEach(listener => listener())
+}
+
 /**
  * `useFocused` from slate-react listens on the main window's document, so an
  * editor inside a popout window (the quick memo panel) never reports focus.

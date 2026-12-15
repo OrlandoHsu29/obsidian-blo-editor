@@ -30,11 +30,21 @@ function htmlBoundaryMarks(segments: Segment[]): Set<MarkKey> {
     const text = texts[i], before = texts[i - 1] || '', after = texts[i + 1] || ''
     const previousWord = !!before && !/\s$/.test(before) && !punctuationEnd.test(before)
     const nextWord = !!after && !/^\s/.test(after) && !punctuationStart.test(after)
-    // Styled leaves/code emit tags or backticks rather than their text at the
-    // boundary. Use paired tags so neighboring words cannot disable the marks.
-    for (const mark of getMarksFromSegment(segment)) {
+    const segmentMarks = getMarksFromSegment(segment)
+    // Styled leaves, code, anchors, and stacked marks emit tags or punctuation
+    // delimiters at the boundary. Use paired HTML tags when bordering a word
+    // character so CommonMark flanking rules cannot disable the outer mark.
+    const hasInnerWrapper = (SlateElement.isElement(segment) && segment.type === 'anchor') || (
+      SlateText.isText(segment) && !!(
+        segment.inlineStyle || segment.code || segment.highlight || segment.underline ||
+        segment.kbd || segment.sup || segment.sub
+      )
+    )
+    const hasStackedDelimiter = segmentMarks.filter(mark => mark === 'bold' || mark === 'italic' || mark === 'strike').length > 1
+    for (const mark of segmentMarks) {
       if ((mark === 'bold' || mark === 'italic' || mark === 'strike') &&
         ((SlateText.isText(segment) && (segment.inlineStyle || segment.code)) ||
+          ((hasInnerWrapper || hasStackedDelimiter) && (previousWord || nextWord)) ||
           (punctuationStart.test(text) && previousWord) || (punctuationEnd.test(text) && nextWord) ||
           (mark === 'italic' && (previousWord || nextWord)))) result.add(mark)
     }

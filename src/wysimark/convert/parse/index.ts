@@ -48,7 +48,7 @@ function repairYuqueListContinuations(source: string, ast: Root): string {
 }
 
 function repairYuqueStrong(source:string,ast:Root,repairFonts:boolean):string {
-  if(!source.includes('**')||!(repairFonts&&/<font\b/i.test(source))&&!/\*\*[ \t]+[（(]/.test(source))return source
+  if(!source.includes('**'))return source
   const codeRanges:{start:number;end:number}[]=[]
   visit(ast,node=>{
     if(node.type!=='code'&&node.type!=='inlineCode'&&node.type!=='math'&&node.type!=='inlineMath')return
@@ -56,8 +56,9 @@ function repairYuqueStrong(source:string,ast:Root,repairFonts:boolean):string {
     if(start!==undefined&&end!==undefined)codeRanges.push({start,end})
   })
   codeRanges.sort((a,b)=>a.start-b.start)
-  // Hide literal code delimiters while finding Yuque's presentation wrappers.
-  // Keep offsets unchanged, including newlines, so replacements use the source.
+  // Hide literal code/math delimiters while finding strong runs whose
+  // delimiters are blocked by CommonMark flanking rules. Keep offsets unchanged,
+  // including newlines, so replacements slice the original source accurately.
   let cursor=0
   const parts:string[]=[]
   for(const range of codeRanges){
@@ -68,13 +69,21 @@ function repairYuqueStrong(source:string,ast:Root,repairFonts:boolean):string {
   parts.push(source.slice(cursor))
   const masked=parts.join(''),result:string[]=[]
   const escaped=(index:number)=>{let count=0;for(let i=index-1;i>=0&&source[i]==='\\';i--)count++;return count%2===1}
+  const punctStart=/^[\p{P}\p{S}]/u,punctEnd=/[\p{P}\p{S}]$/u
+  const isWordChar=(ch:string|undefined)=>!!ch&&!/\s/.test(ch)&&!punctStart.test(ch)
   cursor=0
-  for(const match of masked.matchAll(/\*\*((?:(?!\*\*)[^\n])+)\*\*/g)){
+  for(const match of masked.matchAll(/(?<!\*)\*\*((?:(?!\*\*)[^\n])+)\*\*(?!\*)/g)){
     const start=match.index!,end=start+match[0].length,wrapped=source.slice(start+2,end-2)
+    if(escaped(start)||escaped(end-2))continue
     const styledFont=repairFonts&&/<font\b/i.test(wrapped),spacedParenthesis=/^[ \t]+[（(]/.test(wrapped)
-    if(escaped(start)||escaped(end-2)||(!styledFont&&!spacedParenthesis))continue
+    const trimmedBoundary=!/^\s/.test(wrapped)&&!/\s$/.test(wrapped)
+    const prevChar=Array.from(source.slice(Math.max(0,start-2),start)).at(-1)
+    const nextChar=Array.from(source.slice(end,end+2))[0]
+    const blockedOpen=trimmedBoundary&&isWordChar(prevChar)&&punctStart.test(wrapped)
+    const blockedClose=trimmedBoundary&&punctEnd.test(wrapped)&&isWordChar(nextChar)
+    if(!styledFont&&!spacedParenthesis&&!blockedOpen&&!blockedClose)continue
     // HTML strong tags avoid Markdown delimiter ambiguity at adjacent bold
-    // runs, nested underline tags, and font/code boundaries (including spaces).
+    // runs, nested underline/highlight tags, quotes, and CJK word boundaries.
     result.push(source.slice(cursor,start),'<strong>',wrapped,'</strong>')
     cursor=end
   }

@@ -14,3 +14,33 @@ test('an escaped closing delimiter remains literal rather than becoming a strong
  const nodes=JSON.stringify(parse('** (literal)\\**'));
  assert(!nodes.includes('"bold":true'));assert(nodes.includes('** (literal)**'));
 });
+
+test('bold wrapping quotes or stacked marks between CJK words parses and round-trips cleanly',()=>{
+ for(const source of [
+  '能把**"开源原型 → 体验升级 → 极致低功耗产品化"**三步',
+  '能把**“开源原型 → 体验升级 → 极致低功耗产品化”**三步',
+  '能把**==开源原型==**三步',
+  '能把**<u>开源原型</u>**三步',
+  '能把**<em>开源原型</em>**三步',
+ ]){
+  const first=parse(source),json=JSON.stringify(first);
+  assert(!json.includes('**'),'unexpected literal ** in '+source);
+  assert(json.includes('"bold":true'),'expected bold in '+source);
+  const second=parse(serialize(first));
+  assert.deepEqual(second,first);
+ }
+ for(const marks of [
+  {bold:true,highlight:true},
+  {bold:true,underline:true},
+  {bold:true,italic:true},
+  {bold:true,strike:true},
+  {bold:true,highlight:true,underline:true},
+  {bold:true,highlight:true,strike:true},
+ ]){
+  const doc=[{type:'paragraph',children:[{text:'能把'},{text:'开源原型',...marks},{text:'三步'}]}];
+  const reparsed=parse(serialize(doc));
+  assert.equal(reparsed[0].children.map(c=>c.text).join(''),'能把开源原型三步');
+  const mid=reparsed[0].children.find(c=>c.text==='开源原型');
+  for(const [k,v] of Object.entries(marks))assert.equal(mid[k],v);
+ }
+});

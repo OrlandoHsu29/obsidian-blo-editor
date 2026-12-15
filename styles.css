@@ -581,8 +581,8 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
     overflow: hidden;
     pointer-events: none;
 }
-.blo-selecting-from-boundary :is(.wysimark-overlay,.wysimark-image-toolbar),
-.blo-selecting-from-boundary :is(.wysimark-overlay,.wysimark-image-toolbar) * {
+.blo-pointer-passthrough,
+.blo-pointer-passthrough * {
     pointer-events: none !important;
 }
 /* Preview text is decorative; document selection is owned by the Slate block. */

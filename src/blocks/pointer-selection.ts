@@ -207,6 +207,19 @@ export function startPointerSelection(editor: Editor, point: Point,
   else Transforms.deselect(editor)
   let active = true, moved = false, frame = 0, pending = false
   let pendingX = startX, pendingY = startY
+  const passthroughOverlays: HTMLElement[] = []
+  const disableOverlays = () => {
+    if (passthroughOverlays.length || typeof doc.querySelectorAll !== 'function') return
+    for (const overlay of doc.querySelectorAll<HTMLElement>('.wysimark-overlay, .wysimark-image-toolbar')) {
+      overlay.classList.add('blo-pointer-passthrough')
+      passthroughOverlays.push(overlay)
+    }
+  }
+  const restoreOverlays = () => {
+    for (const overlay of passthroughOverlays.splice(0)) {
+      overlay.classList.remove('blo-pointer-passthrough')
+    }
+  }
   const applyMove = (x: number, y: number) => {
     if (!active || !anchor.current) return
     const range = pointerRangeFromPoint(editor, host, x, y, anchor.current)
@@ -223,7 +236,7 @@ export function startPointerSelection(editor: Editor, point: Point,
     doc.removeEventListener('mouseup', up, true)
     doc.removeEventListener('dragstart', preventDrag, true)
     win.removeEventListener('blur', cleanup)
-    doc.documentElement.classList.remove('blo-selecting-from-boundary')
+    restoreOverlays()
     session.cleanup = undefined
   }
   const up = (event: globalThis.MouseEvent) => {
@@ -251,7 +264,9 @@ export function startPointerSelection(editor: Editor, point: Point,
     if (!(event.buttons & 1) || !anchor.current) { cleanup(); return }
     if (!moved && Math.hypot(event.clientX - startX, event.clientY - startY) < 3) return
     // Floating controls must not intercept the text under a selection drag.
-    doc.documentElement.classList.add('blo-selecting-from-boundary')
+    // Toggle directly on the few active overlays rather than documentElement so
+    // starting a drag from inline code never forces a full-window style recalc.
+    if (!moved) disableOverlays()
     moved = true
     event.preventDefault()
     pendingX = event.clientX; pendingY = event.clientY

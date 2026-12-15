@@ -10,11 +10,12 @@ loaded._compile(buildSync({stdin:{contents:`export * from './src/blocks/pointer-
 const {startPointerSelection,isPointerSelecting,consumePointerSelectionClick,selectLink,selectBoundaryFromPointer,tableCellFromDragPoint}=loaded.exports;
 function fixture(){
  const e=withHistory(createEditor());e.wysimark={};e.isInline=n=>n.type==='anchor';e.children=[{type:'paragraph',children:[{text:'body'},{type:'anchor',href:'https://example.test',children:[{text:'Title'}]},{text:'after'}]}];
- const listeners=new Map(),classes=new Set();let target={path:[0,1,0],offset:2};
- const doc={elementFromPoint:()=>null,defaultView:{addEventListener:(t,f)=>listeners.set('win:'+t,f),removeEventListener:t=>listeners.delete('win:'+t)},documentElement:{classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)}},addEventListener:(t,f)=>listeners.set(t,f),removeEventListener:t=>listeners.delete(t),caretRangeFromPoint:()=>({startContainer:{point:target},startOffset:target.offset}),getSelection:()=>({setBaseAndExtent(){}})};
+ const listeners=new Map(),classes=new Set(),overlayClasses=new Set();let target={path:[0,1,0],offset:2};
+ const overlay={classList:{add:c=>overlayClasses.add(c),remove:c=>overlayClasses.delete(c)}};
+ const doc={elementFromPoint:()=>null,querySelectorAll:()=>[overlay],defaultView:{addEventListener:(t,f)=>listeners.set('win:'+t,f),removeEventListener:t=>listeners.delete('win:'+t)},documentElement:{classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)}},addEventListener:(t,f)=>listeners.set(t,f),removeEventListener:t=>listeners.delete(t),caretRangeFromPoint:()=>({startContainer:{point:target},startOffset:target.offset}),getSelection:()=>({setBaseAndExtent(){}})};
  const event={currentTarget:{ownerDocument:doc,contains:()=>true},clientX:30,clientY:20,preventDefault(){this.prevented=true}};e.host={contains:()=>true};
  const cleanup=startPointerSelection(e,{path:[0,0],offset:4},event);selectLink(e,[0,1]);
- return {e,event,cleanup,listeners,classes,setTarget:p=>target=p,dispatch(type,extra={}){const event={buttons:1,clientX:60,clientY:20,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true},...extra};listeners.get(type)?.(event);return event}};
+ return {e,event,cleanup,listeners,classes,overlayClasses,setTarget:p=>target=p,dispatch(type,extra={}){const event={buttons:1,clientX:60,clientY:20,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true},...extra};listeners.get(type)?.(event);return event}};
 }
 test('an icon click can select the whole link without changing any document content',()=>{
  const f=fixture(),before=structuredClone(f.e.children),selected=structuredClone(f.e.selection);assert(f.event.prevented);f.dispatch('mouseup');assert.deepEqual(f.e.selection,selected);assert.deepEqual(f.e.children,before);assert.equal(f.e.history.undos.length,0);assert.equal(isPointerSelecting(f.e),false);f.cleanup();
@@ -30,7 +31,7 @@ test('click jitter preserves whole-link selection and does not suppress the clic
  const f=fixture(),selected=structuredClone(f.e.selection);f.dispatch('mousemove',{clientX:31,clientY:20});f.dispatch('mouseup');assert.deepEqual(f.e.selection,selected);assert.equal(consumePointerSelectionClick(f.e),false);f.cleanup();
 });
 test('blur and unmount release drag protection, visual state and all point references',()=>{
- for(const blur of [false,true]){const f=fixture();f.dispatch('mousemove');assert.equal(Editor.pointRefs(f.e).size,1);assert(f.classes.size);if(blur)f.dispatch('win:blur');else f.cleanup();assert.equal(f.listeners.size,0);assert.equal(f.classes.size,0);assert.equal(Editor.pointRefs(f.e).size,0);assert.equal(isPointerSelecting(f.e),false);assert.equal(Range.isExpanded(f.e.selection),true);assert.equal(Node.string(f.e),'bodyTitleafter');f.cleanup()}
+ for(const blur of [false,true]){const f=fixture();f.dispatch('mousemove');assert.equal(Editor.pointRefs(f.e).size,1);assert.equal(f.classes.size,0);assert(f.overlayClasses.has('blo-pointer-passthrough'));if(blur)f.dispatch('win:blur');else f.cleanup();assert.equal(f.listeners.size,0);assert.equal(f.overlayClasses.size,0);assert.equal(Editor.pointRefs(f.e).size,0);assert.equal(isPointerSelecting(f.e),false);assert.equal(Range.isExpanded(f.e.selection),true);assert.equal(Node.string(f.e),'bodyTitleafter');f.cleanup()}
 });
 
 for (const type of ['unordered-list-item','ordered-list-item']) test(`dragging right from a ${type} marker selects the leading text`,()=>{

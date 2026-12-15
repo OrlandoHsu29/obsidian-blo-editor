@@ -10,27 +10,27 @@ function compile(entry,external,requireFn){
  return loaded.exports;
 }
 
-function codeFixture(readOnly=false){
+function codeFixture(readOnly=false,{selected=false,focused:isFocused=false,selection}={}){
  const editor=createEditor(),block={type:'code-block',language:'mermaid',children:[{type:'code-block-line',children:[{text:'graph LR; A-->B'}]}]};
  editor.children=[{type:'paragraph',children:[{text:'before'}]},block];
- editor.selection=Editor.range(editor,[0]);editor.wysimark={renderMermaidPreview:code=>code};
+ editor.selection=selection??Editor.range(editor,[0]);editor.wysimark={renderMermaidPreview:code=>code};
  let focused=0;
  const {CodeBlock}=compile('src/wysimark/code-block-plugin/render-element/CodeBlock.tsx',
   ['./*','../*','react','react/*','slate','slate-react'],id=>{
    if(id==='react')return {...require('react'),useId:()=> 'code-language-label',useRef:()=>({current:null}),useCallback:fn=>fn};
-   if(id==='slate-react')return {useSlateStatic:()=>editor,useSelected:()=>false,useReadOnly:()=>readOnly,ReactEditor:{findPath:()=>[1],focus:()=>focused++}};
-   if(id.endsWith('/use-editor-focused'))return {useEditorFocused:()=>false};
+   if(id==='slate-react')return {useSlateStatic:()=>editor,useSlateSelector:fn=>fn(editor),useSelected:()=>selected,useReadOnly:()=>readOnly,ReactEditor:{findPath:()=>[1],focus:()=>focused++}};
+   if(id.endsWith('/use-editor-focused'))return {useEditorFocused:()=>isFocused};
    if(id.endsWith('/use-layer'))return {useLayer:()=>({})};
    if(id.endsWith('/use-block-selection'))return {useBlockSelection:()=>false};
-   if(id==='../styles')return {$CodeBlock:'div'};
+   if(id==='../styles')return {$CodeBlock:'div',$CodeBlockControls:'div',$CodeBlockLanguage:'button',$CodeBlockLines:'div',$CodeBlockScroller:'div'};
    if(id==='../../utils/translations')return {ui:key=>key};
-   if(id==='../icons/ChevronDownIcon')return {};
+   if(id==='../icons/ChevronDownIcon')return {ChevronDownIcon:'svg'};
    if(id==='./LanguageMenu'||id==='./CodeBlockActions')return {};
    if(id==='obsidian')return {getLanguage:()=> 'en'};
    return require(id);
   });
- const tree=CodeBlock({element:block,attributes:{},children:'hidden source'}),scroll=tree.props.children[0];
- return {editor,scroll,get focused(){return focused}};
+ const tree=CodeBlock({element:block,attributes:{},children:'hidden source'}),scroll=Array.isArray(tree.props.children)?tree.props.children[0]:tree.props.children;
+ return {editor,tree,scroll,get focused(){return focused}};
 }
 function pointer(target,currentTarget,button=0){
  return {target,currentTarget,button,prevented:false,stopped:false,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true}};
@@ -57,6 +57,16 @@ test('read-only and secondary-button preview interactions do not select source',
   f.scroll.props.onMouseDown(event);
   assert.equal(event.prevented,false);assert.deepEqual(f.editor.selection,before);assert.equal(f.focused,0);
  }
+});
+test('read-only mode and cross-block selections keep Mermaid preview rendered',()=>{
+ const inside={anchor:{path:[1,0,0],offset:0},focus:{path:[1,0,0],offset:0}};
+ const crossBlock={anchor:{path:[0,0],offset:2},focus:{path:[1,0,0],offset:0}};
+ const preview=codeFixture(true,{selected:true,focused:true,selection:inside});
+ assert.equal(preview.scroll.props['data-wysimark-mermaid-scroller'],true);
+ const dragged=codeFixture(false,{selected:true,focused:true,selection:crossBlock});
+ assert.equal(dragged.scroll.props['data-wysimark-mermaid-scroller'],true);
+ const editing=codeFixture(false,{selected:true,focused:true,selection:inside});
+ assert.equal(editing.scroll.props['data-wysimark-code-scroller'],true);
 });
 
 function previewFixture(){
@@ -129,4 +139,9 @@ test('Mermaid source switching keeps the clicked block stationary until keyboard
  editable.props.onKeyDownCapture({key:'ArrowRight',nativeEvent:{keyCode:39}});
  editable.props.scrollSelectionIntoView(editor,{startContainer:caret,endContainer:caret});
  assert.equal(scrollCalls,2,'typing/navigation restores normal caret scrolling');
+ const makeRange=rect=>({startContainer:outside,endContainer:outside,cloneRange(){return {collapse(){},getBoundingClientRect:()=>rect}},getBoundingClientRect:()=>rect});
+ editable.props.scrollSelectionIntoView(editor,makeRange({x:0,y:0,width:0,height:0}));
+ assert.equal(scrollCalls,2,'hidden 0x0 focus points must not jump the viewport upward to top:0');
+ editable.props.scrollSelectionIntoView(editor,makeRange({x:120,y:420,width:0,height:20}));
+ assert.equal(scrollCalls,3,'visible focus points continue to scroll normally');
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react"
-import { Descendant, Editor } from "slate"
+import { Descendant, Editor, Range } from "slate"
 import { HistoryEditor } from "slate-history"
 import { defaultScrollSelectionIntoView, ReactEditor, RenderLeafProps, Slate } from "slate-react"
 import { isPointerSelecting } from '../../blocks/pointer-selection'
@@ -27,6 +27,20 @@ export { useEditor }
 
 function renderLeaf({ children, attributes }: RenderLeafProps) {
   return <span {...attributes}>{children}</span>
+}
+
+/**
+ * slate-react's defaultScrollSelectionIntoView skips zero-dimension focus rects
+ * only when `leafEl` still has dimensions; hidden leaves (e.g. `display: none`
+ * Mermaid source or folded blocks) report 0x0 for both and fall through to
+ * scroll-into-view-if-needed at (0, 0), jumping the viewport upward.
+ */
+function hasVisibleSelectionFocus(editor: Editor, range: globalThis.Range): boolean {
+  if (typeof range.cloneRange !== 'function' || typeof range.getBoundingClientRect !== 'function') return true
+  const focus = range.cloneRange()
+  focus.collapse(!!editor.selection && Range.isBackward(editor.selection))
+  const rect = focus.getBoundingClientRect()
+  return !(rect.width === 0 && rect.height === 0 && rect.x === 0 && rect.y === 0)
 }
 
 /**
@@ -88,6 +102,7 @@ export function Editable({
     const target = pointerTargetRef.current
     if (target?.isConnected && target.contains(range.startContainer) && target.contains(range.endContainer)) return
     if (!isPointerSelecting(editor) && !tableCellSelection(editor)?.axis) {
+      if (!hasVisibleSelectionFocus(editor, range)) return
       if (boundaryInput) range.startContainer.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       else defaultScrollSelectionIntoView(editor, range)
     }

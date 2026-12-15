@@ -1,7 +1,7 @@
 import { ui } from "../../utils/translations"
 import { useCallback, useId, useRef } from "react"
-import { Editor, Node, Transforms } from "slate"
-import { ReactEditor, useSelected, useSlateStatic, useReadOnly } from "slate-react"
+import { Editor, Node, Path, Transforms } from "slate"
+import { ReactEditor, useSelected, useSlateSelector, useSlateStatic, useReadOnly } from "slate-react"
 import { useEditorFocused } from "../../entry/use-editor-focused"
 
 import { ConstrainedRenderElementProps } from "../../sink"
@@ -37,7 +37,18 @@ export function CodeBlock({
   }, [element, readOnly, dropdown])
 
   const isMermaid = element.language.toLowerCase() === "mermaid"
-  if (isMermaid && !(selected && focused) && editor.wysimark.renderMermaidPreview) {
+  // Only expand a Mermaid diagram into source code when the selection stays
+  // inside it; cross-block drags (or Ctrl+A) should keep the diagram stable.
+  const selectionInsideBlock = useSlateSelector(useCallback((ed: Editor) => {
+    if (!isMermaid || !ed.selection) return false
+    try {
+      const path = ReactEditor.findPath(ed, element)
+      return Path.isAncestor(path, ed.selection.anchor.path) && Path.isAncestor(path, ed.selection.focus.path)
+    } catch {
+      return false
+    }
+  }, [element, isMermaid]))
+  if (isMermaid && !(selected && focused && !readOnly && selectionInsideBlock) && editor.wysimark.renderMermaidPreview) {
     const code = element.children.map((line) => Node.string(line)).join("\n")
     return (
       <$CodeBlock

@@ -361,7 +361,7 @@ function CommentsPanel({
               data-tooltip-position="bottom"
               onClick={handleOrganizeAllResolvedToQa}
             >
-              {ui('一键整理为 Q&A')}
+              {ui('智能整理为 Q&A')}
             </button>
           ) : (
             <button
@@ -460,6 +460,7 @@ function CommentsPanel({
           const isActive = activeId === comment.id
           const confirmingDeleteComment = pendingDelete?.kind === 'comment' && pendingDelete.commentId === comment.id
           const organizedQa = findOrganizedQaBlock(editor, comment)
+          const archiveLocked = comment.resolved && !!organizedQa
 
           return (
             <div
@@ -473,11 +474,16 @@ function CommentsPanel({
                   type="button"
                   role="checkbox"
                   aria-checked={comment.resolved}
+                  aria-disabled={host.readOnly || archiveLocked || undefined}
                   disabled={host.readOnly}
-                  className={`blo-comment-check${comment.resolved ? ' is-checked' : ''}`}
-                  aria-label={comment.resolved ? ui('标记为未归档') : ui('标记为已归档')}
+                  tabIndex={archiveLocked ? -1 : undefined}
+                  className={`blo-comment-check${comment.resolved ? ' is-checked' : ''}${archiveLocked ? ' is-locked' : ''}`}
+                  aria-label={archiveLocked
+                    ? ui('已整理为 Q&A，删除正文中的对应 Q&A 后可取消归档')
+                    : comment.resolved ? ui('标记为未归档') : ui('标记为已归档')}
                   onClick={e => {
                     e.stopPropagation()
+                    if (host.readOnly || archiveLocked) return
                     const nextResolved = !comment.resolved
                     if (nextResolved) {
                       if (editingId === comment.id) setEditingId(null)
@@ -502,7 +508,7 @@ function CommentsPanel({
                   <span className="blo-comment-stale">{ui('原文已变更')}</span>
                 )}
 
-                {!comment.resolved && (
+                {!comment.resolved ? (
                   <div className={`blo-comment-card-tools${confirmingDeleteComment ? ' is-visible' : ''}`} onClick={e => e.stopPropagation()}>
                     {!confirmingDeleteComment && (
                       <button
@@ -567,7 +573,18 @@ function CommentsPanel({
                       </>
                     )}
                   </div>
-                )}
+                ) : !host.readOnly && !organizedQa && hasCommentReply(comment) ? (
+                  <div className="blo-comment-card-tools" onClick={e => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="blo-comment-qa-chip"
+                      aria-label={ui('整理为 Q&A')}
+                      onClick={() => handleInsertCommentToQa(comment)}
+                    >
+                      Q&amp;A
+                    </button>
+                  </div>
+                ) : null}
               </div>
 
               <div
@@ -714,49 +731,36 @@ function CommentsPanel({
                             ) : (
                               <>
                                 <CollapsibleCommentText text={reply.body} className="blo-comment-reply-body" />
-                                {!host.readOnly && (
+                                {!host.readOnly && !comment.resolved && (
                                   <div className="blo-comment-reply-actions">
-                                    {comment.resolved ? (
+                                    <button
+                                      type="button"
+                                      className="blo-comment-link-btn"
+                                      onClick={() => setEditingReply({ commentId: comment.id, replyId: reply.id, body: reply.body })}
+                                    >
+                                      {ui('编辑')}
+                                    </button>
+                                    {pendingDelete?.kind === 'reply' && pendingDelete.commentId === comment.id && pendingDelete.replyId === reply.id ? (
                                       <button
                                         type="button"
-                                        className="blo-comment-link-btn"
-                                        aria-label={ui('整理到对应章节末尾的 Q&A 列表')}
-                                        onClick={() => handleInsertCommentToQa(comment)}
+                                        className="blo-comment-confirm-delete"
+                                        data-blo-delete-confirm="true"
+                                        onClick={() => {
+                                          setPendingDelete(null)
+                                          deleteCommentReply(editor, comment.id, reply.id)
+                                        }}
                                       >
-                                        {ui('整理为 Q&A')}
+                                        {ui('确认删除')}
                                       </button>
                                     ) : (
-                                      <>
-                                        <button
-                                          type="button"
-                                          className="blo-comment-link-btn"
-                                          onClick={() => setEditingReply({ commentId: comment.id, replyId: reply.id, body: reply.body })}
-                                        >
-                                          {ui('编辑')}
-                                        </button>
-                                        {pendingDelete?.kind === 'reply' && pendingDelete.commentId === comment.id && pendingDelete.replyId === reply.id ? (
-                                          <button
-                                            type="button"
-                                            className="blo-comment-confirm-delete"
-                                            data-blo-delete-confirm="true"
-                                            onClick={() => {
-                                              setPendingDelete(null)
-                                              deleteCommentReply(editor, comment.id, reply.id)
-                                            }}
-                                          >
-                                            {ui('确认删除')}
-                                          </button>
-                                        ) : (
-                                          <button
-                                            type="button"
-                                            className="blo-comment-link-btn is-danger"
-                                            data-blo-delete-confirm="true"
-                                            onClick={() => setPendingDelete({ kind: 'reply', commentId: comment.id, replyId: reply.id })}
-                                          >
-                                            {ui('删除')}
-                                          </button>
-                                        )}
-                                      </>
+                                      <button
+                                        type="button"
+                                        className="blo-comment-link-btn is-danger"
+                                        data-blo-delete-confirm="true"
+                                        onClick={() => setPendingDelete({ kind: 'reply', commentId: comment.id, replyId: reply.id })}
+                                      >
+                                        {ui('删除')}
+                                      </button>
                                     )}
                                   </div>
                                 )}

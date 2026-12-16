@@ -1680,7 +1680,7 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
 }
-.blo-comments-pane button.blo-comment-check:hover:not(:disabled) {
+.blo-comments-pane button.blo-comment-check:hover:not(:disabled):not(.is-locked) {
   border-color: var(--interactive-accent);
   color: color-mix(in srgb, var(--interactive-accent) 60%, transparent);
 }
@@ -1689,7 +1689,8 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
   background: var(--interactive-accent);
   color: var(--text-on-accent, #fff);
 }
-.blo-comments-pane button.blo-comment-check:disabled {
+.blo-comments-pane button.blo-comment-check:disabled,
+.blo-comments-pane button.blo-comment-check.is-locked {
   opacity: 0.5;
   cursor: default;
 }
@@ -1777,6 +1778,30 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
 .blo-comments-pane button.blo-comment-icon-btn.is-danger:hover {
   background: color-mix(in srgb, var(--text-error) 12%, transparent);
   color: var(--text-error);
+}
+.blo-comments-pane button.blo-comment-qa-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px !important;
+  min-height: 22px !important;
+  margin: 0;
+  padding: 0 5px !important;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comments-pane button.blo-comment-qa-chip:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
 }
 .blo-comment-quote {
   flex: 0 0 auto;

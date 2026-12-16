@@ -360,13 +360,16 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
     // Chromium dispatches compositionstart on the editable root, not the td.
     const composition = () => { if(tableCellSelection(editor)?.table===element)prepareTableCellComposition(editor) }
     const hover = (event: MouseEvent) => {
-      if (event.buttons || !table.contains(event.target as globalThis.Node)) return
+      if (event.buttons || !frame.contains(event.target as globalThis.Node)) return
       const handle=event.target instanceof globalThis.Element?event.target.closest<HTMLElement>('[data-table-axis]'):null
       const axis=handle?.getAttribute('data-table-axis')
       if(!handle||(axis!=='row'&&axis!=='column')){hideInsertions();return}
       win.clearTimeout(leaveTimer); leaveTimer = undefined
       const rect = table.getBoundingClientRect()
-      const target = handle.closest('td') as HTMLTableCellElement | null
+      const rowIndex = axis === 'row' ? Number(handle.dataset.rowIndex) : NaN
+      const target = (axis === 'row' && Number.isInteger(rowIndex)
+        ? table.rows[rowIndex]?.cells[0]
+        : handle.closest('td')) as HTMLTableCellElement | null
       if (!target || target.closest('table') !== table) return
       const cell = target.getBoundingClientRect(), row = target.parentElement as HTMLTableRowElement
       const button=handle.getBoundingClientRect()
@@ -425,7 +428,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       if (!origin || !(event.buttons & 1)) {
         if (insertRef.current?.contains(event.target as globalThis.Node)) {
           win.clearTimeout(leaveTimer); leaveTimer = undefined
-        } else if (!table.contains(event.target as globalThis.Node)) {
+        } else if (!frame.contains(event.target as globalThis.Node)) {
           cancelHover()
           if (leaveTimer === undefined) leaveTimer = win.setTimeout(hideInsertions, 180)
         }
@@ -471,16 +474,16 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
       dismiss,
       composition,
       isActive: () => !!(editingCell || origin || snapped || showingInsertions || hoverTimer !== undefined || leaveTimer !== undefined),
-      containsExternal: target => !!target && (!!menuRef.current?.contains(target) || !!insertRef.current?.contains(target)),
+      containsExternal: target => !!target && (!!menuRef.current?.contains(target) || !!insertRef.current?.contains(target) || !!frame.querySelector('.blo-table-row-rail')?.contains(target)),
     })
     activateHub = hubRegistration.activate
-    table.addEventListener('mousemove', hover)
+    frame.addEventListener('mousemove', hover)
     table.addEventListener('click',click,true)
     table.addEventListener('dblclick', dblclick, true)
     return () => {
       endEditingDrag()
       win.clearTimeout(hoverTimer); win.clearTimeout(leaveTimer)
-      table.removeEventListener('mousemove', hover)
+      frame.removeEventListener('mousemove', hover)
       table.removeEventListener('click',click,true)
       table.removeEventListener('dblclick', dblclick, true)
       hubRegistration.dispose()

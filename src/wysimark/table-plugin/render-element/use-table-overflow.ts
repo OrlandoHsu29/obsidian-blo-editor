@@ -7,11 +7,10 @@ import { isViewportResizing, observeDocumentFonts, observeDocumentPointerUp, obs
 const RESIZE_IDLE_MS = RESIZE_SETTLE_MS
 
 /** Keep Slate's table mounted; only the temporary measurement copy is resized. */
-export function useTableOverflow(element: TableElement, controlsActive = false) {
+export function useTableOverflow(element: TableElement) {
   const frame = useRef<HTMLDivElement>(null)
   const refresh = useRef<() => void>(() => {})
   const syncSticky = useRef<() => void>(() => {})
-  const syncRowHandles = useRef<() => void>(() => {})
   const previous = useRef(element)
   useLayoutEffect(() => {
     const host = frame.current!, scroll = host.querySelector<HTMLElement>('.blo-table-scroll')!
@@ -56,26 +55,11 @@ export function useTableOverflow(element: TableElement, controlsActive = false) 
         else host.style.removeProperty('--blo-table-sticky-width')
       }
     }
-    const applyRowHandleOffset = () => {
-      const stickyActive = host.dataset.headerColumn === 'true' && host.dataset.stickyHeaderDisabled !== 'true'
-      const needsOffset = host.dataset.overflow === 'true' && host.dataset.controlsActive === 'true' && !stickyActive && scroll.scrollLeft > 2
-      const transform = needsOffset ? `translateX(${scroll.scrollLeft}px)` : ''
-      const handles = table.querySelectorAll?.<HTMLElement>('[data-table-axis="row"]')
-      if (!handles) return
-      for (const handle of handles) {
-        if (handle.style.transform !== transform) handle.style.transform = transform
-      }
-    }
     const hint = () => {
       if (pending()) return
       const left = String(scroll.scrollLeft > 2), right = String(scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft > 2)
       if (host.dataset.moreLeft !== left) host.dataset.moreLeft = left
       if (host.dataset.moreRight !== right) host.dataset.moreRight = right
-      // Never write an inherited CSS variable on host during scroll (it invalidates
-      // every cell & SVG inside the table). Only move the few row handles when needed.
-      if (host.dataset.controlsActive === 'true' && (host.dataset.headerColumn !== 'true' || host.dataset.stickyHeaderDisabled === 'true')) {
-        applyRowHandleOffset()
-      }
     }
     const hoverScrollbar = (event: PointerEvent) => {
       if (pending()) return
@@ -161,8 +145,7 @@ export function useTableOverflow(element: TableElement, controlsActive = false) 
       if (!disposed && near) timer = win.setTimeout(start, delay)
     }
     refresh.current = () => { dirty = true; stopFit(); schedule(120) }
-    syncSticky.current = () => { syncStickyHeader(); applyRowHandleOffset() }
-    syncRowHandles.current = applyRowHandleOffset
+    syncSticky.current = syncStickyHeader
     // Reserve a simple box before the first paint; pre-fit before it is on screen.
     mask()
     const onResize = (entry?: ResizeObserverEntry) => {
@@ -234,7 +217,7 @@ export function useTableOverflow(element: TableElement, controlsActive = false) 
     })
     const stopFonts = observeDocumentFonts(doc, refresh.current)
     return () => {
-      disposed = true; refresh.current = () => {}; syncSticky.current = () => {}; syncRowHandles.current = () => {}
+      disposed = true; refresh.current = () => {}; syncSticky.current = () => {}
       win.clearTimeout(timer); win.clearTimeout(settling); stopFit()
       stopHostResize(); stopTableResize(); stopIntersection(); viewportScroll?.dispose()
       scroll.removeEventListener('scroll', horizontalScroll)
@@ -245,9 +228,6 @@ export function useTableOverflow(element: TableElement, controlsActive = false) 
       finish()
     }
   }, [])
-  useLayoutEffect(() => {
-    syncRowHandles.current()
-  }, [controlsActive])
   useLayoutEffect(() => {
     const old = previous.current; previous.current = element
     if (old.headerColumn !== element.headerColumn) syncSticky.current()

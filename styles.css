@@ -844,23 +844,22 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 .blo-table-frame[data-table-layout="pending"] { overflow:hidden; }
 .blo-table-frame[data-table-layout] > .blo-table-scroll { position:absolute; left:0; top:0; width:100%; }
 .blo-table-frame[data-table-placeholder="true"] > .blo-table-placeholder { display:block; }
-.blo-table-frame[data-table-layout="pending"] > .blo-table-scroll { content-visibility:hidden; visibility:hidden; opacity:0; pointer-events:none; }
-.blo-table-frame[data-table-layout="settling"] > .blo-table-scroll { opacity:1; transition:opacity 140ms ease-out; }
+.blo-table-frame[data-table-layout="pending"] > .blo-table-scroll,
+.blo-table-frame[data-table-layout="pending"] > .blo-table-row-rail { content-visibility:hidden; visibility:hidden; opacity:0; pointer-events:none; }
+.blo-table-frame[data-table-layout="settling"] > .blo-table-scroll,
+.blo-table-frame[data-table-layout="settling"] > .blo-table-row-rail { opacity:1; transition:opacity 140ms ease-out; }
 .blo-table-frame[data-table-layout="settling"] > .blo-table-placeholder { opacity:0; transition:opacity 140ms ease-out; }
 .wysimark-block[data-block-type="table"][data-table-layout]:not([data-block-fold-animated="true"]) { transition:margin-top 160ms cubic-bezier(.2,.8,.2,1); }
 .wysimark-container > .blo-table-measure { position:absolute !important; left:-100000px; top:0; height:auto; min-height:0; margin:0; padding:0; display:block; visibility:hidden; pointer-events:none; contain:layout style paint; }
 @media (prefers-reduced-motion:reduce) {
   .blo-table-frame[data-table-layout],.blo-table-frame[data-table-layout] > .blo-table-scroll,.blo-table-frame[data-table-layout] > .blo-table-placeholder { transition:none; }
 }
+.blo-table-row-rail { position:absolute; top:0; left:-20px; width:20px; bottom:0; pointer-events:none; z-index:4; }
 .wysimark-block[data-block-type="table"][data-table-overflow="true"] { --blo-table-top-gutter:22px; }
-.blo-table-frame[data-overflow="true"] .blo-table-scroll { width:calc(100% + 22px); margin-left:-22px; padding:var(--blo-table-top-gutter,22px) 0 0 22px; box-sizing:border-box; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:auto; cursor:default; isolation:isolate; }
+.blo-table-frame[data-overflow="true"] .blo-table-scroll { width:100%; padding:var(--blo-table-top-gutter,22px) 0 0 0; box-sizing:border-box; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:auto; cursor:default; isolation:isolate; }
 .blo-table-frame[data-overflow="true"] table { cursor:text; }
-/* The handle gutter is visible at the start, but must never expose scrolled cells.
-   When a sticky header column or active row handles occupy the gutter, their own
-   opaque backdrop masks scrolled cells so the row handles stay visible and clickable. */
-.blo-table-frame[data-overflow="true"][data-more-left="true"]:not([data-controls-active="true"]):is(:not([data-header-column="true"]),[data-sticky-header-disabled="true"]) .blo-table-scroll { clip-path:inset(0 0 0 22px); }
 .wysimark-container .blo-table-scroll::-webkit-scrollbar { height:9px; width:0; cursor:default; }
-.wysimark-container .blo-table-scroll::-webkit-scrollbar-track { margin-left:22px; background:transparent; cursor:default; }
+.wysimark-container .blo-table-scroll::-webkit-scrollbar-track { background:transparent; cursor:default; }
 .wysimark-container .blo-table-scroll::-webkit-scrollbar-thumb { border:2px solid transparent; border-radius:6px; background:transparent; background-clip:content-box; cursor:default; }
 .wysimark-container .blo-table-frame:is([data-scrollbar-active="true"],:focus-within) .blo-table-scroll::-webkit-scrollbar-thumb { background-color:color-mix(in srgb,var(--text-muted) 25%,transparent); }
 .wysimark-container .blo-table-frame:is([data-scrollbar-active="true"],:focus-within) .blo-table-scroll::-webkit-scrollbar-thumb:hover { border-width:0; background:color-mix(in srgb,var(--text-muted) 45%,transparent); }
@@ -882,7 +881,7 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 /* Pin the header column during horizontal overflow so row labels remain visible while scrolling right. */
 .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"])::before { display:none; }
 .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) .blo-table-scroll {
-  scroll-padding-left:calc(22px + var(--blo-table-sticky-width, 0px));
+  scroll-padding-left:var(--blo-table-sticky-width, 0px);
 }
 .wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) table {
   border-collapse:separate;
@@ -902,38 +901,8 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
   border-left-width:1px;
   background-clip:border-box;
 }
-.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"][data-more-left="true"]:not([data-sticky-header-disabled="true"]) td:first-of-type {
-  /* Mask the entire 22px left gutter behind the row handles and seal any fractional-DPR slit. */
-  box-shadow:-26px 0 0 0 var(--background-primary);
-}
-.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"][data-more-left="true"]:not([data-sticky-header-disabled="true"]) tr:first-of-type > td:first-of-type::before {
-  content:'';
-  position:absolute;
-  top:-23px;
-  left:-24px;
-  right:0;
-  height:23px;
+.wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"][data-more-left="true"]:not([data-sticky-header-disabled="true"]) tr:first-of-type > td:first-of-type > [data-table-axis="column"] {
   background:var(--background-primary);
-  pointer-events:none;
-}
-/* Keep row handles pinned in the left gutter even for overflowing tables without a sticky header column. */
-.wysimark-editor .blo-table-frame[data-overflow="true"][data-more-left="true"][data-controls-active="true"]:is(:not([data-header-column="true"]),[data-sticky-header-disabled="true"]) td:first-of-type {
-  z-index:4;
-}
-.wysimark-editor .blo-table-frame[data-overflow="true"][data-more-left="true"][data-controls-active="true"]:is(:not([data-header-column="true"]),[data-sticky-header-disabled="true"]) td:first-of-type > [data-table-axis="row"] {
-  z-index:6;
-  background:var(--background-primary);
-  box-shadow:-6px 0 0 0 var(--background-primary);
-}
-.wysimark-editor .blo-table-frame[data-overflow="true"][data-more-left="true"][data-controls-active="true"]:is(:not([data-header-column="true"]),[data-sticky-header-disabled="true"]) tr:first-of-type > td:first-of-type > [data-table-axis="row"]::before {
-  content:'';
-  position:absolute;
-  left:-6px;
-  top:-22px;
-  width:26px;
-  height:22px;
-  background:var(--background-primary);
-  pointer-events:none;
 }
 .wysimark-editor .blo-table-frame[data-overflow="true"][data-header-column="true"]:not([data-sticky-header-disabled="true"]) td:first-of-type:is(.--selected,[data-delete-preview="true"]) {
   z-index:5;

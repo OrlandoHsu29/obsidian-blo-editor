@@ -9,12 +9,13 @@ import { deleteSelectedTableAxis, selectTableAxis } from '../../cell-selection'
 import { TableContext } from '../table-context'
 import { useBlockToolbarPosition } from '../../../use-reposition/hooks/use-block-toolbar-position'
 
-export function AxisMenu({cellElement,axis}:{cellElement:TableCellElement;axis:'row'|'column'}) {
+export function AxisMenu({cellElement,axis,rowIndex}:{cellElement:TableCellElement;axis:'row'|'column';rowIndex?:number}) {
   const editor=useSlateStatic(),ref=useRef<HTMLDivElement>(null)
   const [tile,setTile]=useState<HTMLElement|null>(null)
   const action=useRef<HTMLDivElement>(null)
   const {cells,setDeletePreview}=useContext(TableContext)
-  const active=cells?.axis===axis&&(axis==='row'?cells.top===cellElement.y:cells.left===cellElement.x)
+  const row=rowIndex??cellElement.y
+  const active=cells?.axis===axis&&(axis==='row'?cells.top===row:cells.left===cellElement.x)
   const Container=axis==='row'?$RowMenu:$ColumnMenu,Tile=axis==='row'?$RowMenuTile:$ColumnMenuTile
   useLayoutEffect(()=>{
     setTile(active?ref.current?.querySelector<HTMLElement>('.--tile')??null:null)
@@ -31,7 +32,7 @@ export function AxisMenu({cellElement,axis}:{cellElement:TableCellElement;axis:'
   }
   // Portal into the window that owns this cell; the quick memo panel is a popout.
   const hostDocument=ref.current?.ownerDocument??document
-  return <Container ref={ref} data-table-axis={axis} contentEditable={false} onMouseDown={event=>{event.preventDefault();event.stopPropagation();select()}}>
+  return <Container ref={ref} data-table-axis={axis} data-row-index={axis==='row'?row:undefined} contentEditable={false} onMouseDown={event=>{event.preventDefault();event.stopPropagation();select()}}>
     <Tile className="--tile"><BarsIcon /></Tile>
     {active&&tile&&createPortal(<div ref={action} className="wysimark-overlay wysimark-block-toolbar wysimark-table-actions" data-table-action-axis={axis}
       style={{position:'fixed',left:position.left,top:position.top,maxWidth:position.maxWidth,visibility:position.visible?'visible':'hidden',pointerEvents:position.visible?'auto':'none'}}>

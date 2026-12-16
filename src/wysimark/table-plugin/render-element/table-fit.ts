@@ -50,6 +50,7 @@ export function createTableMeasure(host: HTMLElement, width: number) {
   delete copy.dataset.tablePlaceholder
   copy.style.removeProperty('--blo-table-hold-height')
   copy.querySelector('.blo-table-placeholder')?.remove()
+  copy.querySelector('.blo-table-row-rail')?.remove()
   // Reuse loaded styles/fonts instead of registering embedded SVG font faces
   // again, which can recursively invalidate every pending fit.
   copy.querySelectorAll('script,style').forEach(node => node.remove())

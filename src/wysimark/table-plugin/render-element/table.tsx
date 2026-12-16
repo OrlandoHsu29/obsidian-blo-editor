@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Path, Range } from "slate"
 import { ReactEditor, useReadOnly, useSelected, useSlateSelector, useSlateStatic } from "slate-react"
 
@@ -12,6 +12,52 @@ import { useBlockSelection } from '../../../blocks/use-block-selection'
 import { getTableAxisSelection, subscribeTableAxisSelection, tableCellSelection } from '../cell-selection'
 import { TableInteractions } from './table-interactions'
 import { useTableOverflow } from './use-table-overflow'
+import { RowMenu } from './table-cell/row-menu'
+
+/** Render row handles in a stationary rail outside .blo-table-scroll so horizontal
+ * scrolling never lags behind or exposes scrolled cells in the left gutter. */
+function TableRowRail({ element, frame }: { element: TableElement; frame: RefObject<HTMLDivElement | null> }) {
+  const railRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const host = frame.current, rail = railRef.current
+    const table = host?.querySelector('table')
+    if (!host || !rail || !table) return
+    const win = host.ownerDocument.defaultView!
+    const sync = () => {
+      const hostRect = host.getBoundingClientRect()
+      const scale = host.offsetWidth ? hostRect.width / host.offsetWidth : 1
+      const rows = table.rows, handles = rail.children
+      const count = Math.min(rows.length, handles.length)
+      const boxes: Array<[number, number]> = []
+      for (let i = 0; i < count; i++) {
+        const rect = rows[i].getBoundingClientRect()
+        boxes.push([(rect.top - hostRect.top) / scale, rect.height / scale])
+      }
+      for (let i = 0; i < count; i++) {
+        const handle = handles[i] as HTMLElement
+        const [top, height] = boxes[i]
+        handle.style.top = `${top}px`
+        handle.style.height = `${height + 1}px`
+      }
+    }
+    sync()
+    const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(sync) : null
+    if (observer) {
+      observer.observe(host)
+      observer.observe(table)
+      for (const row of Array.from(table.rows)) observer.observe(row)
+    }
+    return () => observer?.disconnect()
+  }, [element, frame])
+  return (
+    <div ref={railRef} className="blo-table-row-rail" contentEditable={false}>
+      {element.children.map((row, y) => {
+        const firstCell = row.children[0]
+        return firstCell ? <RowMenu key={y} cellElement={firstCell} rowIndex={y} /> : null
+      })}
+    </div>
+  )
+}
 
 export function Table({
   element,
@@ -30,7 +76,7 @@ export function Table({
     return !Path.isAncestor(path,selection.anchor.path)||!Path.isAncestor(path,selection.focus.path)
   },[editor,element]))
   const controlsActive=!readOnly&&!crossBlockSelection&&(isSelected||blockSelected)
-  const frame = useTableOverflow(element, controlsActive)
+  const frame = useTableOverflow(element)
   const [deletePreview,setDeletePreview]=useState<TableDeletePreview>(null)
   const axis=useSyncExternalStore(useCallback(listener=>subscribeTableAxisSelection(editor,listener),[editor]),
     useCallback(()=>getTableAxisSelection(editor),[editor]))
@@ -60,6 +106,7 @@ export function Table({
     <TableContext.Provider value={{ isSelected:isSelected&&!readOnly,controlsActive,blockSelected:blockSelected&&!readOnly,cells,headerRow:element.headerRow!==false,headerColumn:!!element.headerColumn,deletePreview:controlsActive?deletePreview:null,setDeletePreview }}>
       <div ref={frame} className="blo-table-frame" data-header-column={element.headerColumn ? 'true' : undefined} data-controls-active={controlsActive || undefined} data-block-selected={blockSelected&&!readOnly||undefined} data-scrollbar-active={isSelected||blockSelected||!!cells||undefined}>
         <div className="blo-table-placeholder" aria-hidden="true" />
+        {controlsActive ? <TableRowRail element={element} frame={frame} /> : null}
         <div className="blo-table-scroll">
           <$Table {...attributes} columns={element.columns} data-block-selected={blockSelected&&!readOnly||undefined} data-cell-selection={!readOnly&&!blockSelected&&!!cells||undefined}
             data-text-selection={readOnly||isSelected&&!cells&&!blockSelected&&!crossBlockSelection||undefined}>

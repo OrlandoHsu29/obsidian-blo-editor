@@ -7,7 +7,6 @@ import { TableCellElement } from "../../types"
 import { $TableCell } from "../styles"
 import { TableContext } from "../table-context"
 import { ColumnMenu } from "./column-menu"
-import { RowMenu } from "./row-menu"
 
 export function TableCell({
   element,
@@ -20,7 +19,6 @@ export function TableCell({
   const cellSelected=tableContext.isSelected&&(tableContext.blockSelected||(cells
     ?element.x!==undefined&&element.y!==undefined&&element.x>=cells.left&&element.x<=cells.right&&element.y>=cells.top&&element.y<=cells.bottom
     :selected))
-  const showRowMenu = tableContext.controlsActive && element.x === 0
   const showColumnMenu = tableContext.controlsActive && element.y === 0
   return (
     <$TableCell
@@ -32,7 +30,6 @@ export function TableCell({
       data-table-header={(tableContext.headerRow&&element.y===0)||(tableContext.headerColumn&&element.x===0)||undefined}
     >
       {children}
-      {showRowMenu ? <RowMenu cellElement={element} /> : null}
       {showColumnMenu ? <ColumnMenu cellElement={element} /> : null}
     </$TableCell>
   )

@@ -44,12 +44,12 @@ export const $ColumnMenu = styled($BaseMenu)`
 
 export const $RowMenu = styled($BaseMenu)`
   /**
-   * hangs out on left
+   * positioned in the stationary left rail outside .blo-table-scroll
    */
-  top: -1px;
-  bottom: -1px;
+  top: 0;
+  left: 0;
   width: 20px;
-  left: -20px;
+  pointer-events: auto;
 `
 
 /**
@@ -112,12 +112,12 @@ export const $RowMenuTile = styled($MenuTile)`
   border-right: none;
   border-bottom: none;
   right: 1px;
-  tr:first-of-type & {
+  [data-table-axis="row"]:first-of-type & {
     border-top-left-radius: 0.5em;
   }
-  tr:last-of-type & {
+  [data-table-axis="row"]:last-of-type & {
     border-bottom-left-radius: 0.5em;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+    border-bottom: 1px solid var(--background-modifier-border);
     bottom: 0;
   }
   svg {

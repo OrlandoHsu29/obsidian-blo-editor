@@ -25,6 +25,7 @@ import {
 import type { CommentExportMode, NoteComment } from './types'
 
 export const VIEW_TYPE_BLO_COMMENTS = 'blo-comments-view'
+export const COMMENTS_PER_PAGE = 5
 
 type FilterTab = 'unresolved' | 'resolved' | 'all'
 
@@ -34,7 +35,7 @@ export interface CommentsHostView {
   readonly readOnly: boolean
   navigateToComment(commentId: string): void
   navigateToQaBlock(blockId: string): void
-  copyCommentsForAi(mode: CommentExportMode, singleCommentId?: string): void
+  copyCommentsForAi(mode: CommentExportMode, target?: string | readonly string[]): void
 }
 
 function handleCommentTextareaKeyDown(
@@ -122,6 +123,7 @@ function CommentsPanel({
 }) {
   const editor = host?.editor ?? null
   const [filter, setFilter] = React.useState<FilterTab>('unresolved')
+  const [page, setPage] = React.useState(1)
   const [draftBody, setDraftBody] = React.useState('')
   const [editingId, setEditingId] = React.useState<string | null>(null)
   const [editingBody, setEditingBody] = React.useState('')
@@ -135,6 +137,7 @@ function CommentsPanel({
   >(null)
   const draftInputRef = React.useRef<HTMLTextAreaElement>(null)
   const listRef = React.useRef<HTMLDivElement>(null)
+  const pendingJumpIdRef = React.useRef<string | null>(null)
 
   React.useEffect(() => {
     if (!pendingDelete) return
@@ -170,6 +173,7 @@ function CommentsPanel({
   React.useEffect(() => {
     if (!draft) return
     setDraftBody('')
+    if (listRef.current) listRef.current.scrollTop = 0
     const timer = window.setTimeout(() => draftInputRef.current?.focus(), 20)
     return () => window.clearTimeout(timer)
   }, [draft])
@@ -179,13 +183,50 @@ function CommentsPanel({
   const resolvedMap = editor && state ? getResolvedComments(editor) : null
   const ordered = resolvedMap?.ordered ?? []
 
+  // Reset pagination when switching notes or tabs.
+  React.useEffect(() => {
+    setPage(1)
+  }, [editor])
+
+  const switchFilter = (next: FilterTab) => {
+    setFilter(next)
+    setPage(1)
+    if (listRef.current) listRef.current.scrollTop = 0
+  }
+
   React.useEffect(() => {
     if (!revealRequest || !ordered.length) return
     const target = ordered.find(c => c.id === revealRequest.commentId)
     if (!target) return
-    if (filter === 'unresolved' && target.resolved) setFilter('resolved')
-    else if (filter === 'resolved' && !target.resolved) setFilter('unresolved')
+    let nextFilter = filter
+    if (filter === 'unresolved' && target.resolved) nextFilter = 'resolved'
+    else if (filter === 'resolved' && !target.resolved) nextFilter = 'unresolved'
+    if (nextFilter !== filter) setFilter(nextFilter)
+    const nextVisible = ordered.filter(c => (nextFilter === 'all' ? true : nextFilter === 'unresolved' ? !c.resolved : c.resolved))
+    const targetIdx = nextVisible.findIndex(c => c.id === target.id)
+    if (targetIdx >= 0) {
+      setPage(Math.floor(targetIdx / COMMENTS_PER_PAGE) + 1)
+    }
   }, [revealRequest?.seq])
+
+  // After creating a comment, jump to the page containing it so it stays in view.
+  React.useEffect(() => {
+    const targetId = pendingJumpIdRef.current
+    if (!targetId) return
+    const list = ordered.filter(c => (filter === 'all' ? true : filter === 'unresolved' ? !c.resolved : c.resolved))
+    const idx = list.findIndex(c => c.id === targetId)
+    if (idx < 0) return
+    pendingJumpIdRef.current = null
+    setPage(Math.floor(idx / COMMENTS_PER_PAGE) + 1)
+  }, [ordered, filter])
+
+  const visibleAll = ordered.filter(c => (filter === 'all' ? true : filter === 'unresolved' ? !c.resolved : c.resolved))
+  const totalPages = Math.max(1, Math.ceil(visibleAll.length / COMMENTS_PER_PAGE))
+  const currentPage = Math.min(page, totalPages)
+
+  React.useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
 
   React.useEffect(() => {
     const isExplicitReveal = !!revealRequest && revealRequest.seq !== lastRevealSeqRef.current
@@ -213,7 +254,7 @@ function CommentsPanel({
       win.cancelAnimationFrame(frame)
       if (innerFrame !== null) win.cancelAnimationFrame(innerFrame)
     }
-  }, [activeId, revealRequest?.seq, filter])
+  }, [activeId, revealRequest?.seq, filter, currentPage])
 
   const lineMap = React.useMemo(
     () => (editor && ordered.length ? resolveCommentLinesInMarkdown(editor.getMarkdown(), ordered) : new Map<string, number>()),
@@ -228,14 +269,23 @@ function CommentsPanel({
     )
   }
 
+  const hasCommentReply = (c: NoteComment) => !!c.replies?.some(r => r.body.trim().length > 0)
   const unresolvedCount = ordered.filter(c => !c.resolved).length
   const resolvedCount = ordered.length - unresolvedCount
-  const pendingQaCount = ordered.filter(c => c.resolved && !findOrganizedQaBlock(editor, c)).length
-  const visible = ordered.filter(c => (filter === 'all' ? true : filter === 'unresolved' ? !c.resolved : c.resolved))
+  const pendingQaCount = ordered.filter(c => c.resolved && hasCommentReply(c) && !findOrganizedQaBlock(editor, c)).length
+  const pageStart = (currentPage - 1) * COMMENTS_PER_PAGE
+  const visible = visibleAll.slice(pageStart, pageStart + COMMENTS_PER_PAGE)
   const unresolvedOrder = new Map<string, number>()
   let unresolvedSeq = 0
   for (const item of ordered) {
     if (!item.resolved) unresolvedOrder.set(item.id, ++unresolvedSeq)
+  }
+
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage))
+    if (clamped === currentPage) return
+    setPage(clamped)
+    if (listRef.current) listRef.current.scrollTop = 0
   }
 
   const submitDraft = () => {
@@ -245,7 +295,8 @@ function CommentsPanel({
       draftInputRef.current?.focus()
       return
     }
-    addEditorComment(editor, draft, trimmed)
+    const created = addEditorComment(editor, draft, trimmed)
+    pendingJumpIdRef.current = created.id
     setDraftBody('')
     if (filter === 'resolved') setFilter('unresolved')
   }
@@ -265,21 +316,21 @@ function CommentsPanel({
       new Notice(ui('请先切换到编辑模式再写入正文'))
       return
     }
-    const resolvedItems = ordered.filter(c => c.resolved)
+    const resolvedItems = ordered.filter(c => c.resolved && hasCommentReply(c))
     if (!resolvedItems.length) {
-      new Notice(ui('当前没有可整理的已解决评论'))
+      new Notice(ui('当前没有含回复的已归档评论可整理'))
       return
     }
     const res = insertCommentsIntoQa(editor, resolvedItems, host.currentFile?.basename)
     if (res.added > 0) {
       new Notice(ui('已整理 {count} 条评论为 Q&A', { count: res.added }))
     } else if (res.skipped > 0) {
-      new Notice(ui('所有已解决评论均已整理为 Q&A'))
+      new Notice(ui('所有含回复的已归档评论均已整理为 Q&A'))
     }
   }
 
   return (
-    <div className="blo-comments-pane">
+    <div className="blo-comments-pane" data-filter={filter}>
       <div className="blo-comments-header">
         <div className="blo-comments-tabs" role="tablist" aria-label={ui('评论筛选')}>
           <button
@@ -287,55 +338,86 @@ function CommentsPanel({
             role="tab"
             aria-selected={filter === 'unresolved'}
             className={filter === 'unresolved' ? 'blo-comments-tab is-active' : 'blo-comments-tab'}
-            onClick={() => setFilter('unresolved')}
+            onClick={() => switchFilter('unresolved')}
           >
-            {ui('未解决')} <span className="blo-comments-count">{unresolvedCount}</span>
+            {ui('未归档')} <span className="blo-comments-count">{unresolvedCount}</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={filter === 'resolved'}
             className={filter === 'resolved' ? 'blo-comments-tab is-active' : 'blo-comments-tab'}
-            onClick={() => setFilter('resolved')}
+            onClick={() => switchFilter('resolved')}
           >
-            {ui('已解决')} <span className="blo-comments-count">{resolvedCount}</span>
+            {ui('已归档')} <span className="blo-comments-count">{resolvedCount}</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={filter === 'all'}
             className={filter === 'all' ? 'blo-comments-tab is-active' : 'blo-comments-tab'}
-            onClick={() => setFilter('all')}
+            onClick={() => switchFilter('all')}
           >
             {ui('全部')}
           </button>
         </div>
 
-        {filter !== 'all' && (
-          <div className="blo-comments-ai-bar">
+        {(filter !== 'all' || totalPages > 1) && (
+          <div className={`blo-comments-ai-bar${filter === 'all' ? ' is-pager-only' : ''}`}>
             {filter === 'resolved' ? (
               <button
                 type="button"
                 className="blo-comments-ai-copy mod-cta"
                 disabled={pendingQaCount === 0 || host.readOnly}
-                aria-label={ui('将当前笔记中所有尚未整理的已解决评论，按所属章节写入对应标题末尾的 Q&A 列表')}
+                aria-label={ui('将当前笔记中所有尚未整理且含回复的已归档评论，按所属章节写入对应标题末尾的 Q&A 列表')}
                 data-tooltip-position="bottom"
                 onClick={handleOrganizeAllResolvedToQa}
               >
                 {ui('一键整理为 Q&A')}
               </button>
-            ) : (
+            ) : filter === 'unresolved' ? (
               <button
                 type="button"
                 className="blo-comments-ai-copy mod-cta"
-                disabled={unresolvedCount === 0}
-                aria-label={ui('打包复制当前笔记所有未解决的划线疑问与定位信息，方便一次性发给 AI 逐条解答')}
+                disabled={visible.length === 0}
+                aria-label={ui('打包复制当前页所有未归档的划线疑问与定位信息，方便分批喂给 AI 逐条解答')}
                 data-tooltip-position="bottom"
-                onClick={() => host.copyCommentsForAi('minimal')}
+                onClick={() => host.copyCommentsForAi('minimal', visible.map(c => c.id))}
               >
-                {ui('一键复制为 AI 引用')}
+                {ui('复制本页评论为 AI 引用')}
               </button>
-            )}
+            ) : null}
+
+            <div className="blo-comments-pager" role="navigation" aria-label={ui('评论分页')}>
+              <button
+                type="button"
+                className="blo-comments-page-btn"
+                disabled={currentPage <= 1}
+                aria-label={ui('上一页')}
+                data-tooltip-position="bottom"
+                onClick={() => goToPage(currentPage - 1)}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10 3.5 5.5 8 10 12.5" />
+                </svg>
+              </button>
+              <span className="blo-comments-page-info">
+                <span className="blo-comments-page-current">{currentPage}</span>
+                <span className="blo-comments-page-total">/{totalPages}</span>
+              </span>
+              <button
+                type="button"
+                className="blo-comments-page-btn"
+                disabled={currentPage >= totalPages}
+                aria-label={ui('下一页')}
+                data-tooltip-position="bottom"
+                onClick={() => goToPage(currentPage + 1)}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 3.5 10.5 8 6 12.5" />
+                </svg>
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -376,7 +458,7 @@ function CommentsPanel({
         {visible.length === 0 && !draft && (
           <div className="blo-comments-empty">
             {filter === 'unresolved' && ordered.length > 0
-              ? ui('所有评论都已解决')
+              ? ui('所有评论都已归档')
               : ui('选中正文文字后，点击工具栏评论图标或右键「添加评论」')}
           </div>
         )}
@@ -406,10 +488,16 @@ function CommentsPanel({
                   aria-checked={comment.resolved}
                   disabled={host.readOnly}
                   className={`blo-comment-check${comment.resolved ? ' is-checked' : ''}`}
-                  aria-label={comment.resolved ? ui('标记为未解决') : ui('标记为已解决')}
+                  aria-label={comment.resolved ? ui('标记为未归档') : ui('标记为已归档')}
                   onClick={e => {
                     e.stopPropagation()
-                    updateEditorComment(editor, comment.id, { resolved: !comment.resolved })
+                    const nextResolved = !comment.resolved
+                    if (nextResolved) {
+                      if (editingId === comment.id) setEditingId(null)
+                      if (replyingToId === comment.id) { setReplyingToId(null); setReplyBody('') }
+                      if (editingReply?.commentId === comment.id) setEditingReply(null)
+                    }
+                    updateEditorComment(editor, comment.id, { resolved: nextResolved })
                   }}
                 >
                   <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -427,70 +515,72 @@ function CommentsPanel({
                   <span className="blo-comment-stale">{ui('原文已变更')}</span>
                 )}
 
-                <div className={`blo-comment-card-tools${confirmingDeleteComment ? ' is-visible' : ''}`} onClick={e => e.stopPropagation()}>
-                  {!comment.resolved && !confirmingDeleteComment && (
-                    <button
-                      type="button"
-                      className="blo-comment-icon-btn"
-                      aria-label={ui('复制此条给 AI')}
-                      onClick={() => host.copyCommentsForAi('minimal', comment.id)}
-                    >
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                        <rect x="9" y="9" width="11" height="11" rx="2" />
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                      </svg>
-                    </button>
-                  )}
-                  {!host.readOnly && (
-                    <>
-                      {!confirmingDeleteComment && !organizedQa && (
-                        <button
-                          type="button"
-                          className="blo-comment-icon-btn"
-                          aria-label={ui('编辑评论')}
-                          onClick={() => {
-                            setEditingId(comment.id)
-                            setEditingBody(comment.body)
-                            if (replyingToId === comment.id) {
-                              setReplyingToId(null)
-                              setReplyBody('')
-                            }
-                          }}
-                        >
-                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                            <path d="M12 20h9" />
-                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                          </svg>
-                        </button>
-                      )}
-                      {confirmingDeleteComment ? (
-                        <button
-                          type="button"
-                          className="blo-comment-confirm-delete"
-                          data-blo-delete-confirm="true"
-                          onClick={() => {
-                            setPendingDelete(null)
-                            deleteEditorComment(editor, comment.id)
-                          }}
-                        >
-                          {ui('确认删除')}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="blo-comment-icon-btn is-danger"
-                          data-blo-delete-confirm="true"
-                          aria-label={ui('删除评论')}
-                          onClick={() => setPendingDelete({ kind: 'comment', commentId: comment.id })}
-                        >
-                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                            <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                          </svg>
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
+                {!comment.resolved && (
+                  <div className={`blo-comment-card-tools${confirmingDeleteComment ? ' is-visible' : ''}`} onClick={e => e.stopPropagation()}>
+                    {!confirmingDeleteComment && (
+                      <button
+                        type="button"
+                        className="blo-comment-icon-btn"
+                        aria-label={ui('复制此条给 AI')}
+                        onClick={() => host.copyCommentsForAi('minimal', comment.id)}
+                      >
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <rect x="9" y="9" width="11" height="11" rx="2" />
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                      </button>
+                    )}
+                    {!host.readOnly && (
+                      <>
+                        {!confirmingDeleteComment && !organizedQa && (
+                          <button
+                            type="button"
+                            className="blo-comment-icon-btn"
+                            aria-label={ui('编辑评论')}
+                            onClick={() => {
+                              setEditingId(comment.id)
+                              setEditingBody(comment.body)
+                              if (replyingToId === comment.id) {
+                                setReplyingToId(null)
+                                setReplyBody('')
+                              }
+                            }}
+                          >
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                              <path d="M12 20h9" />
+                              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                            </svg>
+                          </button>
+                        )}
+                        {confirmingDeleteComment ? (
+                          <button
+                            type="button"
+                            className="blo-comment-confirm-delete"
+                            data-blo-delete-confirm="true"
+                            onClick={() => {
+                              setPendingDelete(null)
+                              deleteEditorComment(editor, comment.id)
+                            }}
+                          >
+                            {ui('确认删除')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="blo-comment-icon-btn is-danger"
+                            data-blo-delete-confirm="true"
+                            aria-label={ui('删除评论')}
+                            onClick={() => setPendingDelete({ kind: 'comment', commentId: comment.id })}
+                          >
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                              <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                            </svg>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div
@@ -637,9 +727,9 @@ function CommentsPanel({
                             ) : (
                               <>
                                 <CollapsibleCommentText text={reply.body} className="blo-comment-reply-body" />
-                                {!host.readOnly && (
+                                {!host.readOnly && (comment.resolved ? filter === 'resolved' : true) && (
                                   <div className="blo-comment-reply-actions">
-                                    {filter === 'resolved' && comment.resolved && (
+                                    {comment.resolved ? (
                                       <button
                                         type="button"
                                         className="blo-comment-link-btn"
@@ -648,35 +738,38 @@ function CommentsPanel({
                                       >
                                         {ui('整理为 Q&A')}
                                       </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      className="blo-comment-link-btn"
-                                      onClick={() => setEditingReply({ commentId: comment.id, replyId: reply.id, body: reply.body })}
-                                    >
-                                      {ui('编辑')}
-                                    </button>
-                                    {pendingDelete?.kind === 'reply' && pendingDelete.commentId === comment.id && pendingDelete.replyId === reply.id ? (
-                                      <button
-                                        type="button"
-                                        className="blo-comment-confirm-delete"
-                                        data-blo-delete-confirm="true"
-                                        onClick={() => {
-                                          setPendingDelete(null)
-                                          deleteCommentReply(editor, comment.id, reply.id)
-                                        }}
-                                      >
-                                        {ui('确认删除')}
-                                      </button>
                                     ) : (
-                                      <button
-                                        type="button"
-                                        className="blo-comment-link-btn is-danger"
-                                        data-blo-delete-confirm="true"
-                                        onClick={() => setPendingDelete({ kind: 'reply', commentId: comment.id, replyId: reply.id })}
-                                      >
-                                        {ui('删除')}
-                                      </button>
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="blo-comment-link-btn"
+                                          onClick={() => setEditingReply({ commentId: comment.id, replyId: reply.id, body: reply.body })}
+                                        >
+                                          {ui('编辑')}
+                                        </button>
+                                        {pendingDelete?.kind === 'reply' && pendingDelete.commentId === comment.id && pendingDelete.replyId === reply.id ? (
+                                          <button
+                                            type="button"
+                                            className="blo-comment-confirm-delete"
+                                            data-blo-delete-confirm="true"
+                                            onClick={() => {
+                                              setPendingDelete(null)
+                                              deleteCommentReply(editor, comment.id, reply.id)
+                                            }}
+                                          >
+                                            {ui('确认删除')}
+                                          </button>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            className="blo-comment-link-btn is-danger"
+                                            data-blo-delete-confirm="true"
+                                            onClick={() => setPendingDelete({ kind: 'reply', commentId: comment.id, replyId: reply.id })}
+                                          >
+                                            {ui('删除')}
+                                          </button>
+                                        )}
+                                      </>
                                     )}
                                   </div>
                                 )}
@@ -688,11 +781,10 @@ function CommentsPanel({
                     </div>
                   )}
 
-                  {!host.readOnly && !isEditing && editingReply?.commentId !== comment.id && (() => {
+                  {!host.readOnly && !comment.resolved && !isEditing && editingReply?.commentId !== comment.id && (() => {
                     const hasReply = !!comment.replies?.length
-                    const showFooterOrganize = filter === 'resolved' && comment.resolved && !hasReply
                     const showReply = !hasReply
-                    if (!isReplying && !showFooterOrganize && !showReply) return null
+                    if (!isReplying && !showReply) return null
                     return (
                       <div className="blo-comment-footer" onClick={e => e.stopPropagation()}>
                         {isReplying ? (
@@ -740,27 +832,15 @@ function CommentsPanel({
                             </div>
                           </div>
                         ) : (
-                          <>
-                            {showFooterOrganize && (
-                              <button
-                                type="button"
-                                className="blo-comment-qa-btn"
-                                aria-label={ui('整理到对应章节末尾的 Q&A 列表')}
-                                onClick={() => handleInsertCommentToQa(comment)}
-                              >
-                                {ui('整理为 Q&A')}
-                              </button>
-                            )}
-                            {showReply && (
-                              <button
-                                type="button"
-                                className="blo-comment-reply-trigger"
-                                onClick={() => { setReplyingToId(comment.id); setReplyBody('') }}
-                              >
-                                {ui('回复')}
-                              </button>
-                            )}
-                          </>
+                          showReply && (
+                            <button
+                              type="button"
+                              className="blo-comment-reply-trigger"
+                              onClick={() => { setReplyingToId(comment.id); setReplyBody('') }}
+                            >
+                              {ui('回复')}
+                            </button>
+                          )
                         )}
                       </div>
                     )

@@ -805,12 +805,17 @@ export class BloView extends FileView {
     else flash();
   }
 
-  copyCommentsForAi(mode: CommentExportMode = 'minimal', singleCommentId?: string) {
+  copyCommentsForAi(mode: CommentExportMode = 'minimal', target?: string | readonly string[]) {
     if (!this.editor || !this.currentFile) return;
     const all = getEditorComments(this.editor);
-    const subset = singleCommentId ? all.filter(c => c.id === singleCommentId) : all.filter(c => !c.resolved);
+    const idSet = Array.isArray(target) ? new Set(target) : null;
+    const subset = typeof target === 'string'
+      ? all.filter(c => c.id === target)
+      : idSet
+        ? all.filter(c => !c.resolved && idSet.has(c.id))
+        : all.filter(c => !c.resolved);
     if (!subset.length) {
-      new Notice(ui('当前笔记没有未解决的评论'));
+      new Notice(ui('当前笔记没有未归档的评论'));
       return;
     }
     const adapter = this.app.vault.adapter;
@@ -823,7 +828,7 @@ export class BloView extends FileView {
       htmlToMarkdown,
     });
     if (!prompt) {
-      new Notice(ui('当前笔记没有未解决的评论'));
+      new Notice(ui('当前笔记没有未归档的评论'));
       return;
     }
     try {
@@ -832,9 +837,11 @@ export class BloView extends FileView {
     } catch {
       void this.contentEl.ownerDocument.defaultView?.navigator.clipboard?.writeText(prompt);
     }
-    new Notice(singleCommentId
+    new Notice(typeof target === 'string'
       ? ui('已复制该条评论给 AI')
-      : ui('已复制 {count} 条未解决评论给 AI', { count: subset.length }));
+      : idSet
+        ? ui('已复制本页 {count} 条未归档评论给 AI', { count: subset.length })
+        : ui('已复制 {count} 条未归档评论给 AI', { count: subset.length }));
   }
 
   private composeFileContent(body: string, comments: readonly NoteComment[]): string {

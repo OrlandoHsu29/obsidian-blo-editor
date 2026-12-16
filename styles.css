@@ -1516,8 +1516,12 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
   align-items: stretch;
   gap: 6px;
 }
+.blo-comments-ai-bar.is-pager-only {
+  justify-content: flex-end;
+}
 .blo-comments-pane button.blo-comments-ai-copy {
   flex: 1 1 auto;
+  min-width: 0;
   height: 28px;
   margin: 0;
   padding: 0 10px;
@@ -1528,6 +1532,8 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium, 500);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease, filter 120ms ease;
 }
@@ -1539,6 +1545,55 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
   color: var(--text-faint);
   opacity: 1;
   cursor: default;
+}
+.blo-comments-pager {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--background-modifier-hover);
+}
+.blo-comments-pane button.blo-comments-page-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comments-pane button.blo-comments-page-btn:hover:not(:disabled) {
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+.blo-comments-pane button.blo-comments-page-btn:disabled {
+  color: var(--text-faint);
+  opacity: 0.45;
+  cursor: default;
+}
+.blo-comments-page-info {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  user-select: none;
+  white-space: nowrap;
+}
+.blo-comments-page-total {
+  color: var(--text-faint);
+  opacity: 0.72;
 }
 .blo-comments-list {
   flex: 1 1 auto;
@@ -1602,11 +1657,11 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
 .blo-comment-card.is-reveal-pulse {
   animation: blo-comment-card-pulse 720ms ease-out;
 }
-.blo-comment-card.is-resolved {
+.blo-comments-pane[data-filter="all"] .blo-comment-card.is-resolved {
   opacity: 0.7;
 }
-.blo-comment-card.is-resolved:hover,
-.blo-comment-card.is-resolved:has(textarea) {
+.blo-comments-pane[data-filter="all"] .blo-comment-card.is-resolved:hover,
+.blo-comments-pane[data-filter="all"] .blo-comment-card.is-resolved:has(textarea) {
   opacity: 1;
 }
 .blo-comment-card-head {

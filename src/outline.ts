@@ -49,6 +49,11 @@ function headingText(node: Descendant): string {
   return node.children.map(headingText).join('')
 }
 
+const fallbackPosition = (line: number) => ({
+  start: { line, col: 0, offset: 0 },
+  end: { line, col: 0, offset: 0 },
+})
+
 /** Decorate native input while retaining original source positions and cache objects. */
 export function outlineHeadings(headings:Heading[],blocks?:BlockHeading[],listItems?:ListItemCache[]):Heading[] {
   const aligned=blocks?.length===headings.length&&headings.every((heading,index)=>{
@@ -57,20 +62,30 @@ export function outlineHeadings(headings:Heading[],blocks?:BlockHeading[],listIt
   })
   if(!blocks)return headings.filter(heading=>heading.level<=4)
   const plain=blocks.filter(block=>block.listIndex===undefined)
-  const canMerge=!!listItems&&plain.length===headings.length&&plain.every((block,index)=>block.node.type==='heading'&&block.node.level===headings[index].level)&&
-    blocks.every(block=>block.listIndex===undefined||!!listItems[block.listIndex])
-  if(!aligned&&!canMerge)return headings.filter(heading=>heading.level<=4)
-  let nativeIndex=0
+  const plainAligned=plain.length===headings.length&&plain.every((block,index)=>block.node.type==='heading'&&block.node.level===headings[index].level)
+  if(!aligned&&!plainAligned)return headings.filter(heading=>heading.level<=4)
+  let nativeIndex=0,lastLine=0
   return blocks.flatMap((block,index)=>{
     const node=block.node
     if(node.type!=='heading')return []
     const text=headingText(node)
     const source=aligned?headings[index]:block.listIndex===undefined?headings[nativeIndex++]:
-      {heading:text,level:node.level,position:listItems![block.listIndex].position}
+      {heading:text,level:node.level,position:listItems?.[block.listIndex]?.position??fallbackPosition(lastLine)}
+    const line=(source as {position?:{start?:{line?:number}}}).position?.start?.line
+    if(typeof line==='number')lastLine=line
     if(node.level>4)return []
     return [{...source,heading:block.numberLabel===undefined?source.heading:`${block.numberLabel} ${source.heading??''}`,
       __bloSourceHeading:text,__bloHeadingIndex:index}]
   })
+}
+
+/** Refresh outline panes displaying `file` once the async Blo editor connects. */
+export function refreshOutlineForFile(app:Plugin['app'],file:TFile|null|undefined) {
+  if(!file)return
+  for(const leaf of app.workspace.getLeavesOfType('outline')) {
+    const view=leaf.view as OutlineView
+    if(view.file===file)view.requestUpdate?.()
+  }
 }
 /** Reuse the editor's numbering projection, never scan or rewrite the virtual tree DOM. */
 export function installOutlineFilter(plugin:Plugin,getEditor?:(file:unknown)=>Editor|undefined) {

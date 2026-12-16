@@ -55,6 +55,11 @@ test('formula-only and mixed numbered headings retain their formula and source p
  assert.deepEqual(outline.map(item=>item.heading),['Root','1. $x+y$','2. Energy $E=mc^2$']);
  assert.equal(outline[1].position,positions[0]);
  assert.deepEqual(outline.slice(1).map(item=>item.__bloHeadingIndex),[1,2]);
+ // Even when metadataCache.listItems is temporarily out of sync, numbered headings remain visible.
+ const fallback=outlineHeadings([{level:1,heading:'Root',position:{start:{line:0}}},{level:5,heading:'Hidden',position:{start:{line:6}}}],headings,undefined);
+ assert.deepEqual(fallback.map(item=>item.heading),['Root','1. $x+y$','2. Energy $E=mc^2$']);
+ assert.deepEqual(fallback.slice(1).map(item=>item.__bloHeadingIndex),[1,2]);
+ assert.equal(typeof fallback[1].position.start.line,'number');
 });
 
 test('subtitle letter labels survive Markdown save and reload without becoming literal text',()=>{

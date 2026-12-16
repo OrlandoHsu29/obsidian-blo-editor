@@ -49,6 +49,7 @@ import { clearTextDrag } from './blocks/text-drag';
 import { COPY_AS_AI_QUOTE_COMMAND, prepareAiQuote } from './ai-quote';
 import { addSelectionContextAction } from './selection-context-menu';
 import { trackEditorResize } from './shared-observers';
+import { refreshOutlineForFile } from './outline';
 
 export const VIEW_TYPE_BLO = 'blo-view';
 const noteSync = new NoteSync();
@@ -558,6 +559,9 @@ export class BloView extends FileView {
   private connectEditor = (editor: Editor) => {
     this.editor = editor;
     this.editorFile = this.currentFile;
+    // The outline pane often renders while BloView is still loading/mounting;
+    // trigger a refresh now that editor headings (including numbered list headings) are ready.
+    refreshOutlineForFile(this.app, this.currentFile);
     const stopWatchingAttachments = this.currentFile ? watchAttachments(this.app, this.currentFile, editor,
       () => (this.plugin as Plugin & { settings: EditorSettings }).settings) : () => {};
     this.findBar?.attach();

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.1 — 2026-12-16
+
+### 中文
+
+- 新增划线评论与章节 Q&A 整理：
+  - 支持在编辑器内对选中文本发起划线评论（工具栏、右键菜单及快捷键），并在右侧边栏按「未归档 / 已归档」分页浏览与管理；正文中悬停或定位划线区域时右上角显示评论角标，点击自动定位并高亮对应评论卡片。
+  - 支持「复制本页评论为 AI 引用」及单条复制，按精简标题路径、锚点与行号分批喂给 AI；评论元数据以 `blo-comments:v1` 区块保存在笔记末尾，导出笔记可选包含评论，PDF 导出自动隐藏评论装饰线。
+  - 支持将含回复的已归档评论「智能整理为 Q&A」或通过卡片右上角 `Q&A` 按钮单条整理至所属上级标题末尾（H5 有序子标题 + 末尾原文块链接图标 + 多级标题自动转多级列表）；已整理条目在侧边栏锁定归档状态并提供正文跳转预览，在正文中删除或撤销对应 Q&A 块后即时解锁恢复。
+- 新增表格横向溢出固定标题列与行句柄：设置标题列的宽表格横向滚动时，标题列固定在左侧，行操作按钮移出横向滚动容器避免错位或被表格内容遮挡。
+- 新增带列表样式的 H5 子标题层级竖线，与普通有序/无序列表的视觉层级引导保持一致。
+- 修复与体验改进：
+  - 连续高亮、删除线和下划线横跨行内代码与行内公式时，保存重载后保持连贯不断开，折行或切换演示模式时自动平滑回退为多行高亮背景。
+  - 修复仅含单个链接的块整块选中后无法按 `Backspace` / `Delete` 删除的问题，以及异步挂载后原生大纲漏标题的问题。
+  - 修复阅读与演示模式下 Callout 渲染及焦点残留、Mermaid 预览拖选跳滚、任务列表项起点拖选漏选首行，以及加粗与多样式叠加/标点边界解析问题。
+- 性能优化：忽略 `content-visibility: auto` 离屏分块触发的 `0×0` `ResizeObserver` 回调，减少长笔记滚动时的重复测算；连续行内标记改为文档级 4 阶段批处理与几何缓存；隔离评论装饰与侧边栏订阅，无评论笔记零额外开销；拖选期间仅对活动浮层启用指针穿透。
+
+### English
+
+- Add inline comments sidebar and section Q&A organizing:
+  - Create anchored inline comments from the toolbar, selection context menu, or shortcut, and browse them in the right sidebar across **Open** and **Archived** tabs with persistent pagination; a floating badge at the top-right of commented text jumps directly to the matching sidebar card across pages.
+  - Copy the current page of open comments (or a single comment) as compact AI references with heading paths and line anchors; persist comment metadata cleanly in a `blo-comments:v1` block at the end of the note, with optional comment inclusion in note exports and clean PDF exports.
+  - Smart-organize archived comments with replies (individually via the card header `Q&A` action or in batch) into a `Q&A` section at the end of the parent heading as ordered H5 subtitles with an inline source-link icon and nested list conversion; organized cards lock their archive toggle and link directly to the note block, unlocking immediately if the Q&A block is deleted or undone.
+- Pin table header columns during horizontal overflow and move table row handles outside the horizontal scroll container so controls never drift or get covered by cell content.
+- Draw vertical list guide lines for list-styled H5 subtitles to match regular ordered and unordered lists.
+- Fixes & polish:
+  - Preserve continuous highlight, underline, and strikethrough spans across inline code and inline math through Markdown serialization/reload and across multi-line wraps in presentation or narrow viewports.
+  - Fix whole-block `Backspace`/`Delete` removal on link-only blocks and refresh the native Outline after async editor mount while preserving numbered headings.
+  - Fix read-only and presentation-mode Callout rendering and stale focus, Mermaid preview stability and upward scroll jumps during drag selection, task-list drag selection from the marker/gap, and bold parsing across stacked marks and punctuation boundaries.
+- Performance: ignore offscreen `0×0` `ResizeObserver` entries from `content-visibility: auto` chunks during long-document scrolling; batch continuous inline mark layout measurement with geometry caching; isolate comment decorations and skip store subscriptions when a note has no comments; scope pointer passthrough to active overlays during drag selection.
+
+
 ## 0.3.0 — 2026-12-06
 
 ### 中文

@@ -164,9 +164,10 @@ export function rootCache(editor: Editor) {
       if(!isEditorSpacer(node)) {
         const depth=Math.max(blockDepth(node),quoteContentIndent(node))
         guideMask%=2**depth
-        if(Element.isElement(node)&&!node.__subtitle&&!projection.headings.length) {
+        const subtitleList=Element.isElement(node)&&isListBlock(node)&&(!!node.__subtitle||(projection.headings.length===1&&projection.headings[0].node.level===5))
+        if(Element.isElement(node)&&(!node.__subtitle&&!projection.headings.length||subtitleList)) {
           if(depth>0&&guideMask)listGuides.set(node,guideMask)
-          // Only body list parents start a guide; prose and widgets continue it.
+          // Body lists and list-styled subtitles start a guide; prose and widgets continue it.
           if(isListBlock(node))guideMask+=2**depth
         }
       }

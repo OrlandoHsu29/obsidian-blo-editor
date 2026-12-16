@@ -34,16 +34,23 @@ test('changing a parent list type updates descendant guide masks without editing
  assert.equal(editor.children[1],child);assert.equal(rootCache(editor).listGuides.get(child),1);
 });
 
-for(const type of ['ordered-list-item','unordered-list-item'])for(const level of [1,2,3,4,5])test(`${type} H${level} neither draws nor starts a guide`,()=>{
+for(const type of ['ordered-list-item','unordered-list-item'])for(const level of [1,2,3,4])test(`${type} H${level} neither draws nor starts a guide`,()=>{
  const heading={type,depth:1,blockChildren:true,children:[{type:'heading',level,children:[{text:'heading'}]}]};
  assert.deepEqual(masks([bullet(0),heading,bullet(2),bullet(3)]),[0,0,1,5]);
  assert.deepEqual(masks([{...heading,depth:0},bullet(1)]),[0,0]);
 });
 
-test('legacy subtitles and hash headings do not create guide lines',()=>{
- const subtitle={...number(0),__subtitle:true};
+for(const type of ['ordered-list-item','unordered-list-item'])test(`${type} H5 subtitle draws and starts a guide like body lists`,()=>{
+ const subtitle={type,depth:0,blockChildren:true,children:[{type:'heading',level:5,children:[{text:'subtitle'}]}]};
+ const quote={type:'block-quote',__blockDepth:1,children:[{type:'paragraph',children:[{text:'quote'}]}]};
+ assert.deepEqual(masks([subtitle,quote,bullet(1),bullet(2)]),[0,1,1,3]);
+});
+
+test('legacy list subtitles create guide lines while plain subtitles and hash headings do not',()=>{
+ const listSubtitle={...number(0),__subtitle:true};
+ const plainSubtitle={type:'heading',level:5,__blockDepth:0,children:[{text:'sub'}]};
  const heading={type:'heading',level:2,__blockDepth:0,__headingList:{style:'hash',enabled:true},children:[{text:'heading'}]};
- assert.deepEqual(masks([subtitle,bullet(1),heading,bullet(1)]),[0,0,0,0]);
+ assert.deepEqual(masks([listSubtitle,bullet(1),plainSubtitle,bullet(1),heading,bullet(1)]),[0,1,0,0,0,0]);
 });
 
 for(const type of ['paragraph','block-quote','code-block','table','image-block'])test(`${type} at child depth continues the parent list guide`,()=>{

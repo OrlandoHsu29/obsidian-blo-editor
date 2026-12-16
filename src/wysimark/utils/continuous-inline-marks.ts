@@ -74,13 +74,16 @@ function flushDocumentBatch(doc: Document) {
       continue
     }
     const rects = node.getClientRects()
+    if (rects.length === 0) {
+      // Skipped by content-visibility:auto or detached from layout: keep cached metrics.
+      continue
+    }
     if (rects.length !== 1) {
       toClear.push(task)
       continue
     }
     const box = rects[0]
     if (!box.width || !box.height) {
-      toClear.push(task)
       continue
     }
     const nodeStyle = win.getComputedStyle(node)
@@ -228,13 +231,25 @@ export function useContinuousInlineMarks(
     // Batch initial mount measurement into the document's single RAF pass.
     scheduleDocumentTask(doc, task)
 
-    const stopNodeResize = observeElementResize(node, () => scheduleMeasure())
+    let lastHostWidth = 0
+    const stopNodeResize = observeElementResize(node, entry => {
+      if (entry?.contentRect && (entry.contentRect.width <= 0 || entry.contentRect.height <= 0)) return
+      scheduleMeasure()
+    })
     // ResizeObserver never fires on display:inline elements (e.g. inline <code>).
     // Observe the enclosing block container so pane resizes, presentation mode
-    // width/zoom transitions, and content-visibility layout always re-measure.
+    // width/zoom transitions, and first content-visibility layout re-measure,
+    // while ignoring 0x0 offscreen skips and unchanged-width scroll re-entries.
     const blockHost = node.closest<HTMLElement>('[data-wysimark-block]') ?? node.parentElement
     const stopHostResize = blockHost && blockHost !== node
-      ? observeElementResize(blockHost, () => scheduleMeasure())
+      ? observeElementResize(blockHost, entry => {
+          const rect = entry?.contentRect
+          if (rect && (rect.width <= 0 || rect.height <= 0)) return
+          const nextWidth = rect ? Math.round(rect.width) : 0
+          if (nextWidth > 0 && nextWidth === lastHostWidth && task.lastKey) return
+          if (nextWidth > 0) lastHostWidth = nextWidth
+          scheduleMeasure()
+        })
       : () => {}
     const stopResizeSettled = observeResizeSettled(doc, () => {
       if (!dirty) return

@@ -46,7 +46,7 @@ test('content/font updates still align and final cleanup releases callbacks',()=
 test('scrolling back to unchanged blocks reuses offsets without measuring text again',()=>{
  const f=fixture();try{
   f.resize([0,2],{width:300,height:40});f.show([0,2]);f.flush();f.log.length=0;
-  for(let i=0;i<10;i++){f.show([0,2],false);f.show([0,2]);f.resize([0,2],{width:300,height:40});f.flush()}
+  for(let i=0;i<10;i++){f.show([0,2],false);f.resize([0,2],{width:0,height:0});f.show([0,2]);f.resize([0,2],{width:300,height:40});f.flush()}
   assert.equal(f.log.length,0);assert.equal(f.frames.size,0);
   f.show([0],false);f.roots[0].text.top=108;f.resize([0],{width:300,height:60});
   assert.equal(f.log.length,0);f.show([0]);f.flush();assert.equal(f.roots[0].style.getPropertyValue('--center'),'18px');

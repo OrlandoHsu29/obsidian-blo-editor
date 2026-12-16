@@ -59,6 +59,9 @@ export function createFirstLineAlignmentRegistry(doc:Document) {
     const resizing = isViewportResizing(doc)
     entries.forEach(({target:element,contentRect})=>{
       const root=element as HTMLElement,target=targets.get(root);if(!target)return
+      // Offscreen content-visibility:auto chunks report 0x0; keep cached geometry
+      // so scrolling back never forces synchronous first-line re-measurement.
+      if(contentRect&&(contentRect.width<=0||contentRect.height<=0))return
       if(folding&&contentRect&&target.width===contentRect.width){
         target.height=contentRect.height
         return

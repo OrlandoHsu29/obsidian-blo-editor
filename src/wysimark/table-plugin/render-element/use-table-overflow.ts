@@ -149,6 +149,11 @@ export function useTableOverflow(element: TableElement) {
     // Reserve a simple box before the first paint; pre-fit before it is on screen.
     mask()
     const onResize = (entry?: ResizeObserverEntry) => {
+      // A skipped content-visibility:auto chunk reports 0x0 for both host and table.
+      if (entry?.contentRect && (entry.contentRect.width <= 0 || entry.contentRect.height <= 0)) return
+      if (entry?.target === table && entry.contentRect && ready && near && !pending() &&
+        Math.round(entry.contentRect.width) === Math.round(lastTableWidth) &&
+        Math.round(entry.contentRect.height) === Math.round(lastHeight)) return
       // Read the ResizeObserver entry's width when available to avoid forcing
       // synchronous reflows across every table during a shared observer pass.
       const width = entry?.target === host && entry.contentRect

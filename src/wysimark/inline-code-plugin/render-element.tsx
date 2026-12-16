@@ -76,7 +76,7 @@ export function InlineCode({ element, attributes, children }: Omit<RenderElement
 
   // Mount probes in the trailing non-editable guard span so they stay glued to
   // the code text's line even when the chip wraps onto a new line start.
-  useContinuousInlineMarks(codeRef, decorated, { probeHostRef })
+  useContinuousInlineMarks(codeRef, decorated, { probeHostRef, deps: [readOnly] })
 
   const codeStyle: CSSProperties | undefined =
     marks.highlightBackground || marks.decorationColor

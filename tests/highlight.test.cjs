@@ -44,3 +44,26 @@ test('the highlight shortcut uses the selected color and toggles it off cleanly'
  e.marksPlugin.toggleHighlight();assert(e.children[0].children[0].inlineStyle.includes('background-color:'));
  e.marksPlugin.toggleHighlight();assert.equal(e.children[0].children[0].highlight,undefined);assert.equal(e.children[0].children[0].inlineStyle,undefined);
 });
+
+test('continuous highlight, strike, and underline across inline-code and math-inline survive reload without space gaps',()=>{
+ for(const mark of ['highlight','strike','underline']){
+  const codeDoc=[{type:'paragraph',children:[
+   {text:'底部 ',[mark]:true},
+   {type:'inline-code',children:[{text:'Thermal Pad',[mark]:true}]},
+   {text:' 接 GND',[mark]:true},
+  ]}];
+  const codeReopened=parse(serialize(codeDoc));
+  const codeLeaves=[...Node.texts(codeReopened[0])].map(([leaf])=>leaf);
+  assert(codeLeaves.every(leaf=>!leaf.text||leaf[mark]===true),`${mark} across inline-code must keep surrounding spaces marked`);
+  assert.equal(Node.string(codeReopened[0]),'底部 Thermal Pad 接 GND');
+
+  const mathDoc=[{type:'paragraph',children:[
+   {text:'公式 ',[mark]:true},
+   {type:'math-inline',latex:'x^2',children:[{text:'',[mark]:true}]},
+   {text:' 后面',[mark]:true},
+  ]}];
+  const mathReopened=parse(serialize(mathDoc));
+  const mathLeaves=[...Node.texts(mathReopened[0])].map(([leaf])=>leaf);
+  assert(mathLeaves.every(leaf=>leaf[mark]===true),`${mark} across math-inline must keep surrounding spaces marked`);
+ }
+});

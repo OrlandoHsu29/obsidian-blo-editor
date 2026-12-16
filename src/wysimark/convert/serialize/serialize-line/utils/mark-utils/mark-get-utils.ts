@@ -13,6 +13,26 @@ export function getMarksFromText(text: Text): MarkKey[] {
   ) as MarkKey[]
 }
 
+export function getCommonInlineCodeMarks(children: Text[]): MarkKey[] {
+  let commonMarks: MarkKey[] | undefined
+  for (const child of children) {
+    if (!child.text) continue
+    const currentMarks = getMarksFromText(child).filter(mark => mark !== "code")
+    if (commonMarks === undefined) {
+      commonMarks = currentMarks
+      continue
+    }
+    commonMarks = commonMarks.filter(commonMark => currentMarks.includes(commonMark))
+  }
+  return commonMarks ?? []
+}
+
+export function getMathInlineMarks(children: Segment[]): MarkKey[] {
+  const leaf = children.find(child => SlateText.isText(child)) as Text | undefined
+  if (!leaf) return []
+  return getMarksFromText(leaf).filter(mark => mark !== "code")
+}
+
 /**
  * Gets all the marks from the current segment
  */
@@ -26,6 +46,10 @@ export function getMarksFromSegment(segment: Segment): MarkKey[] {
     return getMarksFromText(segment)
   } else if (segment.type === "anchor") {
     return getCommonAnchorMarks(segment.children as Segment[])
+  } else if (segment.type === "inline-code") {
+    return getCommonInlineCodeMarks(segment.children)
+  } else if (segment.type === "math-inline") {
+    return getMathInlineMarks(segment.children as Segment[])
   } else {
     // Other inline elements serialize their own content and formatting.
     return []

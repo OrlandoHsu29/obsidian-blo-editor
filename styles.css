@@ -742,6 +742,18 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 .wysimark-editor [data-inline-code][data-blo-continuous="true"].--highlight [data-slate-leaf] {
     background-color: transparent !important;
 }
+/* Multi-line wrapped inline code falls back from the single-line ::before band
+   to a composite highlight layer over each inline fragment so wrapped lines stay
+   evenly highlighted without any stretched pseudo-element artifact. */
+.wysimark-editor [data-inline-code]:not([data-blo-continuous="true"]).--highlight {
+    background-image: linear-gradient(
+        var(--blo-inline-highlight, var(--text-highlight-bg, rgba(255, 208, 0, .4))),
+        var(--blo-inline-highlight, var(--text-highlight-bg, rgba(255, 208, 0, .4)))
+    );
+}
+.wysimark-editor [data-inline-code]:not([data-blo-continuous="true"]).--highlight [data-slate-leaf] {
+    background-color: transparent !important;
+}
 .wysimark-editor [data-inline-code][data-blo-continuous="true"].--strike:not(.--underline) .--strike:not(.--underline),
 .wysimark-editor [data-inline-code][data-blo-continuous="true"].--underline:not(.--strike) .--underline:not(.--strike),
 .wysimark-editor [data-inline-code][data-blo-continuous="true"].--underline.--strike :is(.--underline,.--strike) {

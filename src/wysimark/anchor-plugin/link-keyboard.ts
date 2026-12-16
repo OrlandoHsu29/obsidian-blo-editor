@@ -1,4 +1,5 @@
 import { Editor, Element, Node, Path, Point, Range, Text, Transforms } from 'slate'
+import { isWholeBlockSelected } from '../../blocks/selection'
 import { quotePrefixBoundary } from '../block-quote-plugin/delete-backward'
 
 const isAnchor = (node: Node) => Element.isElement(node) && node.type === 'anchor'
@@ -109,6 +110,7 @@ export function selectedLink(editor: Editor): Path | undefined {
 /** Return true only for a link operation handled here. */
 export function handleLinkKey(editor: Editor, key: string): boolean {
   if (editor.wysimark.readOnly || !editor.selection || !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight'].includes(key)) return false
+  if ((key === 'Backspace' || key === 'Delete') && isWholeBlockSelected(editor, editor.selection.anchor.path[0])) return false
   const selected = selectedLink(editor)
   if (selected) {
     emptySelections.delete(editor)

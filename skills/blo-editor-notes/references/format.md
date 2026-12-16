@@ -94,3 +94,16 @@ Mermaid 使用 `mermaid` 围栏，可用 `flowchart LR` 表达步骤。Blo 在�
 ## UI 操作提示
 
 文件协议不等同于键盘模拟：正文 Tab/Shift+Tab 改块缩进；代码内 Tab 改源码缩进，选中整个代码块后才改块缩进；表格 Tab 切换单元格。标题不能缩进。斜杠菜单支持 `/表格`、`/画板`、`/公式`、`/链接`、`/附件`；附件默认嵌入，链接始终插入文字链接。需要界面操作时先确认焦点、选区和插件依赖，不能把输入 `/画板` 的字面文本当成已创建附件。
+
+## 划线评论（`blo-comments:v1`）
+
+笔记有划线评论时，Blo 在文件最末尾追加一段紧凑 UTF-8 JSON 注释块（无评论时不写入）：
+
+```markdown
+<!-- blo-comments:v1
+{"v":1,"items":[{"id":"c-xxxx","block":"blo-xxxx","cell":[1,2],"line":287,"quote":"划线原文","pre":"前文","suf":"后文","body":"疑问内容","resolved":false,"replies":[{"id":"r-xxxx","body":"已保存的回复"}]}]}
+-->
+```
+
+- `resolved: false` 表示待解答的未解决评论；`line` 为保存时同步的 1-based 行号；`block` 为对应顶层块的原生 `^blo-xxxx` ID；`cell` 仅在表格单元格内划线时出现。
+- AI 读取未解决评论时，只需先读文件尾部提取 `blo-comments:v1`，再按 `line` 局部读取对应上下文，避免消耗整篇笔记的 Token。修改正文时保留该注释块。

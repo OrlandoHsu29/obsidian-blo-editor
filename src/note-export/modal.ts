@@ -1,5 +1,7 @@
-import { ButtonComponent, Modal, Notice, TFile, setIcon } from 'obsidian'
+import { ButtonComponent, Modal, Notice, Setting, TFile, setIcon } from 'obsidian'
 import type { BloView } from '../BloView'
+import { mergeCommentsIntoDocument } from '../comments/qa-builder'
+import { getEditorComments } from '../comments/store'
 import { PdfExportModal } from '../pdf-export'
 import { ui } from '../wysimark/utils/translations'
 import { exportContent } from './content'
@@ -10,6 +12,7 @@ export class NoteExportModal extends Modal {
   private busy = false
   private closed = false
   private transferred = false
+  private includeComments = false
   private buttons: ButtonComponent[] = []
   constructor(private view: BloView, private afterClose?: () => void) {
     super(view.app)
@@ -19,6 +22,16 @@ export class NoteExportModal extends Modal {
     this.closed = false
     this.modalEl.addClass('blo-note-export-modal')
     this.titleEl.setText(ui('导出笔记'))
+    const comments = this.view.editor ? getEditorComments(this.view.editor) : []
+    if (comments.length > 0) {
+      const option = new Setting(this.contentEl)
+        .setName(ui('导出包含评论'))
+        .setDesc(ui('将 {count} 条评论以 Q&A 列表插入所属标题末尾（适用于 Markdown 与云文档富文本）', { count: comments.length }))
+        .addToggle(toggle => toggle
+          .setValue(this.includeComments)
+          .onChange(value => { this.includeComments = value }))
+      option.settingEl.addClass('blo-export-comment-option')
+    }
     const grid = this.contentEl.createDiv({ cls: 'blo-export-cards' })
     const card = (icon: string, title: string, description: string) => {
       const element = grid.createDiv({ cls: 'blo-export-card' })
@@ -38,7 +51,7 @@ export class NoteExportModal extends Modal {
     button(markdown, ui('导出 Markdown'), () => this.exportMarkdown(), true)
     const cloud = card('clipboard-copy', ui('云文档富文本'), ui('可直接粘贴到语雀、飞书、Notion，保留父子块缩进、颜色和表格等样式。'))
     button(cloud, ui('复制全文'), async () => {
-      const content = await richContent(this.view, this.file!, this.view.editor!.children)
+      const content = await richContent(this.view, this.file!, this.exportNodes())
       if (this.closed) return
       this.assertCurrent()
       require('electron').clipboard.write(content)
@@ -99,12 +112,18 @@ export class NoteExportModal extends Modal {
     this.assertCurrent()
     return result.filePath as string
   }
+  private exportNodes() {
+    const editor = this.view.editor!
+    if (!this.includeComments) return editor.children
+    const comments = getEditorComments(editor)
+    return comments.length ? mergeCommentsIntoDocument(editor, comments, this.file?.basename) : editor.children
+  }
   private async exportMarkdown() {
     const destination = await this.destination(ui('导出笔记'), 'md', 'Markdown')
     if (!destination) return
     const nodeRequire = require
     const path = nodeRequire('node:path') as typeof import('node:path')
-    const content = await exportContent(this.view, this.file!, this.view.editor!.children, destination)
+    const content = await exportContent(this.view, this.file!, this.exportNodes(), destination)
     if (this.closed) return
     this.assertCurrent()
     const fs = nodeRequire('node:fs/promises') as typeof import('node:fs/promises')

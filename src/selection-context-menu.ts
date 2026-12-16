@@ -43,14 +43,18 @@ type DesktopWindow = Window & {
   }
 }
 
+export type SelectionContextAction = { label: string; hotkeys?: readonly Hotkey[]; run: () => void }
+
 /** Obsidian's desktop shell can hand over the context details instead of
  * opening its default Electron menu. Use native roles for clipboard actions. */
 export function addSelectionContextAction(
   event: MouseEvent,
   host: HTMLElement,
   editable: boolean,
-  action: { label: string; hotkeys?: readonly Hotkey[]; run: () => void },
+  actionOrActions: SelectionContextAction | readonly SelectionContextAction[],
 ) {
+  const actions = Array.isArray(actionOrActions) ? actionOrActions : [actionOrActions]
+  if (!actions.length) return
   const win = host.ownerDocument.defaultView as DesktopWindow | null
   const desktop = win?.electron
   if (!event.isTrusted || !win || !desktop?.remote?.Menu || !desktop.ipcRenderer) return
@@ -84,10 +88,13 @@ export function addSelectionContextAction(
       { role: 'paste', label: ui('粘贴'), accelerator: 'CmdOrCtrl+V', enabled: editFlags?.canPaste },
       { role: 'pasteAndMatchStyle', label: ui('粘贴为纯文本'), accelerator: 'CmdOrCtrl+Shift+V', enabled: editFlags?.canPaste },
     )
-    const accelerator = action.hotkeys?.map(nativeAccelerator).find(Boolean)
-    items.push({ type: 'separator' }, {
-      label: action.label, accelerator, registerAccelerator: false, click: action.run,
-    })
+    items.push({ type: 'separator' })
+    for (const action of actions) {
+      const accelerator = action.hotkeys?.map(nativeAccelerator).find(Boolean)
+      items.push({
+        label: action.label, accelerator, registerAccelerator: false, click: action.run,
+      })
+    }
     remote.Menu.buildFromTemplate(items).popup({ window: remote.getCurrentWindow() })
   }
   ipcRenderer.on(channel, show)

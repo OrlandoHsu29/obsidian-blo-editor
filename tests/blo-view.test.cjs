@@ -17,6 +17,7 @@ const loaded=compile('src/BloView.tsx',['./*','obsidian','react','react/*','reac
  if(id==='obsidian')return obsidian;
  if(id==='slate')return require('slate');
  if(id==='./note-sync')return sync;
+ if(id==='./comments/codec')return {extractCommentsFromMarkdown:body=>({body,comments:[]}),appendCommentsToMarkdown:body=>body};
  return new Proxy({__esModule:true,default:stub},{get:(o,k)=>k in o?o[k]:stub});
 });
 const BloView=loaded.BloView;

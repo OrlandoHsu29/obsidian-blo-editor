@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from "react"
-import { Descendant, Editor, Range } from "slate"
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react"
+import { BaseRange, Descendant, Editor, NodeEntry, Range } from "slate"
 import { HistoryEditor } from "slate-history"
 import { defaultScrollSelectionIntoView, ReactEditor, RenderLeafProps, Slate } from "slate-react"
 import { isPointerSelecting } from '../../blocks/pointer-selection'
@@ -16,7 +16,9 @@ import { useEditor } from "./useEditor"
 import { MarkdownChangeTracker } from "./markdown-change-tracker"
 import type { GetVaultFilePathsHandler, GetVaultImagePathsHandler } from "./types"
 import { SlashPopover } from '../../SlashPopover'
+import { CommentMarkBadge } from '../../comments/CommentMarkBadge'
 import { notifyEditorFocusChange } from "./use-editor-focused"
+import { getEditorCommentState, getResolvedComments, subscribeEditorComments, syncQaBlockPresence } from '../../comments/store'
 import { trackLinkIconSelection } from '../anchor-plugin/pointer-selection'
 import { prepareLinkBoundaryInput } from '../anchor-plugin/link-input'
 import { renderLinkInputText } from '../anchor-plugin/render-element/link-input-text'
@@ -25,7 +27,19 @@ export type { Element, Text } from "./plugins"
 
 export { useEditor }
 
-function renderLeaf({ children, attributes }: RenderLeafProps) {
+function renderLeaf({ children, attributes, leaf }: RenderLeafProps) {
+  const decorated = leaf as typeof leaf & { bloComment?: true; bloCommentActive?: true; bloCommentId?: string }
+  if (decorated.bloComment) {
+    return (
+      <span
+        {...attributes}
+        className={decorated.bloCommentActive ? 'blo-comment-mark is-active' : 'blo-comment-mark'}
+        data-blo-comment-id={decorated.bloCommentId}
+      >
+        {children}
+      </span>
+    )
+  }
   return <span {...attributes}>{children}</span>
 }
 
@@ -108,6 +122,16 @@ export function Editable({
     }
   }, [])
 
+  const commentVersion = useSyncExternalStore(
+    useCallback(listener => subscribeEditorComments(editor, listener), [editor]),
+    useCallback(() => getEditorCommentState(editor).version, [editor]),
+    useCallback(() => 0, []),
+  )
+  const decorateComments = useCallback(([node, path]: NodeEntry): BaseRange[] => {
+    if (path.length !== 1) return []
+    return getResolvedComments(editor).byBlock.get(node) ?? []
+  }, [editor, commentVersion])
+
   /**
    * This is a temporary ref that is only used once to store the initial value
    * derived from the initial Markdown value.
@@ -120,6 +144,13 @@ export function Editable({
    * as opposed to just a cursor movement for example.
    */
   const prevValueRef = useRef<Descendant[] | undefined>(undefined)
+
+  /**
+   * Track the last `value` prop passed from the parent so internal re-renders
+   * (e.g. comment store updates) never mistake a stale prop for an external
+   * document replacement.
+   */
+  const lastValuePropRef = useRef<string | undefined>(undefined)
 
   /**
    * Track the last value emitted via onChange. This is used to prevent
@@ -182,9 +213,10 @@ export function Editable({
         return
       }
       prevValueRef.current = nextValue
+      syncQaBlockPresence(editor)
       onThrottledSlateChange()
     },
-    [onThrottledSlateChange]
+    [editor, onThrottledSlateChange]
   )
 
   /**
@@ -211,26 +243,17 @@ export function Editable({
       markdown: value, // Store the original unescaped value
       children: editor.children,
     }
+    lastValuePropRef.current = value
     lastEmittedValueRef.current = value
-  } else {
+  } else if (lastValuePropRef.current !== value) {
+    lastValuePropRef.current = value
     /**
-     * Handle the case where the `value` differs from the last `markdown` value
-     * set in the Wysimark editor. If it differs, that means the change came
-     * from somewhere else and we need to set the editor value.
-     *
-     * Apart from setting `editor.children` we also need to set the selection
-     * to the start of the document. This is because the selection may be set
-     * to an invalid value based on the new document value.
-     *
-     * We also check against `lastEmittedValueRef.current` to prevent race
-     * conditions during throttle delays. When throttled onChange fires, the
-     * parent component receives the new value and passes it back as a prop.
-     * However, `editor.wysimark.prevValue.markdown` may not be updated yet
-     * due to the trailing throttle behavior. By also checking against the
-     * last emitted value, we avoid unnecessary reparsing.
+     * Handle the case where the `value` prop genuinely changed from the parent
+     * and differs from the last `markdown` value emitted by the editor.
      */
-    const diffFromPrevValue = value !== editor.wysimark.prevValue.markdown
-    const diffFromLastEmitted = value !== lastEmittedValueRef.current
+    const normalizedValue = value.replace(/\r\n/g, '\n')
+    const diffFromPrevValue = normalizedValue !== editor.wysimark.prevValue.markdown.replace(/\r\n/g, '\n')
+    const diffFromLastEmitted = normalizedValue !== (lastEmittedValueRef.current ?? '').replace(/\r\n/g, '\n')
     if (diffFromPrevValue && diffFromLastEmitted) {
       onThrottledSlateChange.cancel()
       const documentValue = parse(value)
@@ -257,6 +280,17 @@ export function Editable({
   editor.wysimark.onImageSave = onImageSave;
   editor.wysimark.getVaultImagePaths = getVaultImagePaths;
   editor.wysimark.getVaultFilePaths = getVaultFilePaths;
+  editor.wysimark.flushMarkdownChange = () => {
+    onThrottledSlateChange.cancel()
+    prevValueRef.current = editor.children
+    const markdown = editor.getMarkdown()
+    changeTrackerRef.current?.next(markdown)
+    editor.wysimark.prevValue = {
+      markdown,
+      children: editor.children,
+    }
+    lastEmittedValueRef.current = markdown
+  };
 
   return (
     <Slate
@@ -265,6 +299,7 @@ export function Editable({
       onChange={onSlateChange}
     >
       <SinkEditable
+        decorate={decorateComments}
         scrollSelectionIntoView={scrollSelectionIntoView}
         onMouseDownCapture={event => {
           clearTextDrag(editor)
@@ -296,6 +331,7 @@ export function Editable({
         style={style}
       />
       <SlashPopover readOnly={readOnly} />
+      <CommentMarkBadge readOnly={readOnly} />
     </Slate>
   )
 }

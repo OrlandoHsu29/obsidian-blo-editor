@@ -343,3 +343,10 @@ export const HorizontalRule = () => (
     <path d="M5 12h14" />
   </TablerIcon>
 )
+
+export const Comment = () => (
+  <TablerIcon>
+    <path d="M4 20l1.8 -3.9a7.5 7.5 0 1 1 3.1 2.5z" />
+    <path d="M9 10h6M9 13.5h4" />
+  </TablerIcon>
+)

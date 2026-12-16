@@ -3,7 +3,7 @@ import { MenuItemData } from '../../shared-overlays'
 import { clearFormatting } from '../../marks-plugin/methods/clear-formatting'
 import * as Icon from '../icons'
 import { HistoryEditor } from 'slate-history'
-import { Editor } from 'slate'
+import { Editor, Range } from 'slate'
 import { blockDepth, canIndentBlock, currentRootBlock, indentCurrentBlock, indentSelectedBlocks, selectedRootBlocks } from '../../../blocks/model'
 import { t } from '../../utils/translations'
 function selectedDepths(editor:Editor) {
@@ -31,5 +31,8 @@ export const historyItems:MenuItemData[]=[
   {title:ui('重做'),icon:Icon.Redo,hotkey:'mod+shift+z',disabled:editor=>!HistoryEditor.isHistoryEditor(editor)||!editor.history.redos.length,action:editor=>{if(HistoryEditor.isHistoryEditor(editor)&&editor.history.redos.length)editor.redo()}},
 ]
 export const utilityItems:MenuItemData[]=[
+  {title:ui("添加评论"),icon:Icon.Comment,hotkey:'mod+alt+n',focusEditor:false,
+    disabled:editor=>!!editor.wysimark.readOnly||!editor.selection||Range.isCollapsed(editor.selection),
+    action:editor=>editor.wysimark.startComment?.()},
   {title:ui("查找／替换"),icon:Icon.FindReplace,hotkey:'mod+f',focusEditor:false,action:editor=>editor.wysimark.openSearch?.(false)},
 ]

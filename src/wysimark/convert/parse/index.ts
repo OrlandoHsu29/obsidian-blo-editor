@@ -11,6 +11,7 @@ import { parseContents, ParseOptions } from "./parse-content"
 import { transformInlineLinks } from "./transform-inline-links"
 import { getLineEnding, withLineEnding } from "../line-endings"
 import { parseBlockDocument } from '../../../blocks/persistence'
+import { extractCommentsFromMarkdown } from '../../../comments/codec'
 import { hasUnclosedExportedFont } from './parse-code-block'
 
 /** Yuque can put a closing font tag at column zero inside an indented list.
@@ -159,6 +160,7 @@ export function parse(
   markdown: string,
   options: ParseOptions = { enableInternalLinks: true }
 ): Element[] {
+  if (markdown.includes('<!-- blo-comments:v1')) markdown = extractCommentsFromMarkdown(markdown).body
   if(options.yuqueFormatting===undefined)options={...options,yuqueFormatting:/<font\b[^>]*\b(?:style|color)\s*=/i.test(markdown)}
   const blockDocument=parseBlockDocument(markdown, text=>parse(text,options))
   if(blockDocument)return blockDocument

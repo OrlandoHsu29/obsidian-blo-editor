@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS, BloSettingsTab } from './settings';
 import { installEditorHotkeys } from './editor-hotkeys';
 import type { EditorSettings } from './settings';
 import { BloView, VIEW_TYPE_BLO } from "./BloView";
+import { CommentsView, VIEW_TYPE_BLO_COMMENTS } from "./comments/CommentsView";
 import type { Editor } from 'slate';
 import { ReactEditor } from 'slate-react';
 import { canOpenSlashMenu } from './slash-menu';
@@ -42,6 +43,7 @@ export default class BloEditorPlugin extends Plugin {
   private disposed = false;
   private memoSetup: MemoPanelSetupModal | null = null;
   private memoWindows = new Map<Document, MutationObserver>();
+  private commentsHostListeners = new Set<() => void>();
   settings: EditorSettings = { ...DEFAULT_SETTINGS };
   editorHotkeys?: ReturnType<typeof installEditorHotkeys>;
   private aiSkillWrite: Promise<void> | null = null;
@@ -52,6 +54,35 @@ export default class BloEditorPlugin extends Plugin {
   async generateAiDirectoryRules(): Promise<string> {
     await this.ensureAiSkill();
     return writeDirectoryRules(this.app, this.manifest, this.settings.richEditingFolder);
+  }
+  onCommentsHostChange(listener: () => void): () => void {
+    this.commentsHostListeners.add(listener);
+    return () => { this.commentsHostListeners.delete(listener); };
+  }
+  notifyCommentsHostChange(): void {
+    for (const listener of this.commentsHostListeners) listener();
+  }
+  resolveCommentsHost(previous: BloView | null): BloView | null {
+    const active = this.app.workspace.getActiveViewOfType(BloView);
+    if (active && active.currentFile) return active;
+    if (previous && previous.currentFile &&
+      this.app.workspace.getLeavesOfType(VIEW_TYPE_BLO).some(leaf => leaf.view === previous)) {
+      return previous;
+    }
+    const fallback = this.app.workspace.getLeavesOfType(VIEW_TYPE_BLO)
+      .map(leaf => leaf.view)
+      .find((view): view is BloView => view instanceof BloView && !!view.currentFile);
+    return fallback ?? null;
+  }
+  async activateCommentsView(host?: BloView, focusCommentId?: string): Promise<void> {
+    let leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_BLO_COMMENTS)[0];
+    if (!leaf) {
+      leaf = this.app.workspace.getRightLeaf(false) ?? this.app.workspace.getLeaf('split', 'vertical');
+      await leaf.setViewState({ type: VIEW_TYPE_BLO_COMMENTS, active: true });
+    }
+    if (host && leaf.view instanceof CommentsView) leaf.view.setTargetHost(host);
+    await this.app.workspace.revealLeaf(leaf);
+    if (focusCommentId && leaf.view instanceof CommentsView) leaf.view.revealComment(focusCommentId);
   }
   private nativeLeaves = new WeakSet<WorkspaceLeaf>();
   private openingLeaves = new WeakSet<WorkspaceLeaf>();
@@ -140,6 +171,7 @@ export default class BloEditorPlugin extends Plugin {
 
     // Register the Wysimark view
     this.registerView(VIEW_TYPE_BLO, (leaf) => new BloView(leaf, this));
+    this.registerView(VIEW_TYPE_BLO_COMMENTS, (leaf) => new CommentsView(leaf, this));
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file, source) => {
       if (!source.includes('file-explorer') || !(file instanceof TFile) || file.extension !== 'md' || isDrawingFile(this.app, file)) return;
       menu.addItem(item => item.setTitle(ui('导出笔记')).setIcon('file-output').setSection('action').onClick(() => {
@@ -174,6 +206,24 @@ export default class BloEditorPlugin extends Plugin {
         const copy = this.app.workspace.getActiveViewOfType(BloView)?.prepareAiQuoteCopy();
         if (!copy) return false;
         if (!checking) copy();
+        return true;
+      },
+    });
+    this.addCommand({
+      id: 'open-comments-panel',
+      name: ui('打开评论面板'),
+      callback: () => {
+        const active = this.app.workspace.getActiveViewOfType(BloView) ?? undefined;
+        void this.activateCommentsView(active);
+      },
+    });
+    this.addCommand({
+      id: 'copy-unresolved-comments',
+      name: ui('复制未解决评论给 AI'),
+      checkCallback: checking => {
+        const view = this.resolveCommentsHost(null);
+        if (!view?.editor || !view.currentFile) return false;
+        if (!checking) view.copyCommentsForAi('minimal');
         return true;
       },
     });

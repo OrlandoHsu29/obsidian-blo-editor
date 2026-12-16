@@ -45,7 +45,7 @@ export const toolbarGroups: ToolbarEntry[][] = [
     entry('link',pick(dialogItems,t('insertLink'))),
     entry('attachment',pick(dialogItems,t('insertAttachment'))),
     entry('drawing',{ title: ui('插入画板'), icon: Drawing, show: editor => editor.wysimark.integrationPreferences?.getSnapshot().drawings ?? true, action: editor => { void editor.wysimark.insertDrawing?.() } })],
-  [entry('find-replace',utilityItems[0])],
+  [entry('add-comment',utilityItems[0]),entry('find-replace',utilityItems[1])],
 ];
 export function visibleToolbarItems(show: (item: ToolbarEntry['item']) => boolean = () => true, fixedOnly = false): MenuItemData[] {
   const result: MenuItemData[] = [];

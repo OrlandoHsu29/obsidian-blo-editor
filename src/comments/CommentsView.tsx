@@ -1,0 +1,846 @@
+import * as React from 'react'
+import { createRoot, Root } from 'react-dom/client'
+import { ItemView, Notice, WorkspaceLeaf } from 'obsidian'
+import type { Editor } from 'slate'
+import { ui } from '../wysimark/utils/translations'
+import type BloEditorPlugin from '../main'
+import type { BloView } from '../BloView'
+import { headingBreadcrumbForBlock } from './anchor'
+import { resolveCommentLinesInMarkdown } from './codec'
+import { findOrganizedQaBlock, insertCommentIntoQa, insertCommentsIntoQa } from './qa-builder'
+import {
+  addCommentReply,
+  addEditorComment,
+  deleteCommentReply,
+  deleteEditorComment,
+  getEditorCommentState,
+  getResolvedComments,
+  setActiveCommentId,
+  setCommentDraft,
+  subscribeEditorComments,
+  syncQaBlockPresence,
+  updateCommentReply,
+  updateEditorComment,
+} from './store'
+import type { CommentExportMode, NoteComment } from './types'
+
+export const VIEW_TYPE_BLO_COMMENTS = 'blo-comments-view'
+
+type FilterTab = 'unresolved' | 'resolved' | 'all'
+
+export interface CommentsHostView {
+  readonly currentFile: { path: string; basename: string } | null
+  readonly editor: Editor | null
+  readonly readOnly: boolean
+  navigateToComment(commentId: string): void
+  navigateToQaBlock(blockId: string): void
+  copyCommentsForAi(mode: CommentExportMode, singleCommentId?: string): void
+}
+
+function handleCommentTextareaKeyDown(
+  e: React.KeyboardEvent<HTMLTextAreaElement>,
+  value: string,
+  setValue: (next: string) => void,
+  onSubmit: () => void,
+  onCancel: () => void,
+) {
+  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    onCancel()
+    return
+  }
+  if (e.key !== 'Enter') return
+  if (e.shiftKey) return
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault()
+    const el = e.currentTarget
+    const start = el.selectionStart ?? value.length
+    const end = el.selectionEnd ?? value.length
+    setValue(`${value.slice(0, start)}\n${value.slice(end)}`)
+    const win = el.ownerDocument.defaultView ?? window
+    win.requestAnimationFrame(() => el.setSelectionRange(start + 1, start + 1))
+    return
+  }
+  if (e.altKey) return
+  e.preventDefault()
+  onSubmit()
+}
+
+function CollapsibleCommentText({ text, className }: { text: string; className: string }) {
+  const [expanded, setExpanded] = React.useState(false)
+  const [overflows, setOverflows] = React.useState(false)
+  const textRef = React.useRef<HTMLDivElement>(null)
+
+  React.useLayoutEffect(() => {
+    const el = textRef.current
+    if (!el) return
+    const measure = () => {
+      if (!textRef.current) return
+      if (!expanded) {
+        setOverflows(textRef.current.scrollHeight > textRef.current.clientHeight + 2)
+      }
+    }
+    measure()
+    const Observer = el.ownerDocument.defaultView?.ResizeObserver
+    if (!Observer) return
+    const observer = new Observer(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [text, expanded])
+
+  return (
+    <div className="blo-comment-collapsible">
+      <div
+        ref={textRef}
+        className={`${className}${!expanded ? ' is-clamped' : ''}`}
+      >
+        {text}
+      </div>
+      {(overflows || expanded) && (
+        <button
+          type="button"
+          className="blo-comment-expand-btn"
+          onClick={e => {
+            e.stopPropagation()
+            setExpanded(prev => !prev)
+          }}
+        >
+          {expanded ? ui('收起') : ui('展开')}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function CommentsPanel({
+  host,
+  revealRequest,
+}: {
+  host: CommentsHostView | null
+  revealRequest: { commentId: string; seq: number } | null
+}) {
+  const editor = host?.editor ?? null
+  const [filter, setFilter] = React.useState<FilterTab>('unresolved')
+  const [draftBody, setDraftBody] = React.useState('')
+  const [editingId, setEditingId] = React.useState<string | null>(null)
+  const [editingBody, setEditingBody] = React.useState('')
+  const [replyingToId, setReplyingToId] = React.useState<string | null>(null)
+  const [replyBody, setReplyBody] = React.useState('')
+  const [editingReply, setEditingReply] = React.useState<{ commentId: string; replyId: string; body: string } | null>(null)
+  const [pendingDelete, setPendingDelete] = React.useState<
+    | { kind: 'comment'; commentId: string }
+    | { kind: 'reply'; commentId: string; replyId: string }
+    | null
+  >(null)
+  const draftInputRef = React.useRef<HTMLTextAreaElement>(null)
+  const listRef = React.useRef<HTMLDivElement>(null)
+
+  React.useEffect(() => {
+    if (!pendingDelete) return
+    const doc = listRef.current?.ownerDocument ?? document
+    const win = doc.defaultView ?? window
+    const timer = win.setTimeout(() => setPendingDelete(null), 3000)
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest?.('[data-blo-delete-confirm="true"]')) return
+      setPendingDelete(null)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPendingDelete(null)
+    }
+    doc.addEventListener('pointerdown', onPointerDown, true)
+    doc.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      win.clearTimeout(timer)
+      doc.removeEventListener('pointerdown', onPointerDown, true)
+      doc.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [pendingDelete])
+
+  const state = React.useSyncExternalStore(
+    React.useCallback(listener => (editor ? subscribeEditorComments(editor, listener) : () => {}), [editor]),
+    React.useCallback(() => (editor ? getEditorCommentState(editor) : null), [editor]),
+    React.useCallback(() => null, []),
+  )
+
+  const draft = state?.draft ?? null
+  const activeId = state?.activeId ?? null
+
+  React.useEffect(() => {
+    if (!draft) return
+    setDraftBody('')
+    const timer = window.setTimeout(() => draftInputRef.current?.focus(), 20)
+    return () => window.clearTimeout(timer)
+  }, [draft])
+
+  const lastRevealSeqRef = React.useRef(0)
+
+  const resolvedMap = editor && state ? getResolvedComments(editor) : null
+  const ordered = resolvedMap?.ordered ?? []
+
+  React.useEffect(() => {
+    if (!revealRequest || !ordered.length) return
+    const target = ordered.find(c => c.id === revealRequest.commentId)
+    if (!target) return
+    if (filter === 'unresolved' && target.resolved) setFilter('resolved')
+    else if (filter === 'resolved' && !target.resolved) setFilter('unresolved')
+  }, [revealRequest?.seq])
+
+  React.useEffect(() => {
+    const isExplicitReveal = !!revealRequest && revealRequest.seq !== lastRevealSeqRef.current
+    const targetId = isExplicitReveal ? revealRequest!.commentId : activeId
+    if (!targetId || !listRef.current) return
+    const win = listRef.current.ownerDocument.defaultView ?? window
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(targetId)
+      : targetId.replace(/["\\]/g, '\\$&')
+    let innerFrame: number | null = null
+    const frame = win.requestAnimationFrame(() => {
+      innerFrame = win.requestAnimationFrame(() => {
+        const card = listRef.current?.querySelector<HTMLElement>(`[data-comment-card="${escaped}"]`)
+        if (!card) return
+        if (isExplicitReveal && revealRequest) lastRevealSeqRef.current = revealRequest.seq
+        card.scrollIntoView({ block: isExplicitReveal ? 'center' : 'nearest', behavior: 'smooth' })
+        if (isExplicitReveal) {
+          card.classList.remove('is-reveal-pulse')
+          void card.offsetWidth
+          card.classList.add('is-reveal-pulse')
+        }
+      })
+    })
+    return () => {
+      win.cancelAnimationFrame(frame)
+      if (innerFrame !== null) win.cancelAnimationFrame(innerFrame)
+    }
+  }, [activeId, revealRequest?.seq, filter])
+
+  const lineMap = React.useMemo(
+    () => (editor && ordered.length ? resolveCommentLinesInMarkdown(editor.getMarkdown(), ordered) : new Map<string, number>()),
+    [editor, state?.version, ordered.length],
+  )
+
+  if (!host || !host.currentFile || !editor || !state || !resolvedMap) {
+    return (
+      <div className="blo-comments-pane">
+        <div className="blo-comments-empty">{ui('打开 Blo 笔记后可在此管理划线评论')}</div>
+      </div>
+    )
+  }
+
+  const unresolvedCount = ordered.filter(c => !c.resolved).length
+  const resolvedCount = ordered.length - unresolvedCount
+  const pendingQaCount = ordered.filter(c => c.resolved && !findOrganizedQaBlock(editor, c)).length
+  const visible = ordered.filter(c => (filter === 'all' ? true : filter === 'unresolved' ? !c.resolved : c.resolved))
+  const unresolvedOrder = new Map<string, number>()
+  let unresolvedSeq = 0
+  for (const item of ordered) {
+    if (!item.resolved) unresolvedOrder.set(item.id, ++unresolvedSeq)
+  }
+
+  const submitDraft = () => {
+    if (!draft) return
+    const trimmed = draftBody.trim()
+    if (!trimmed) {
+      draftInputRef.current?.focus()
+      return
+    }
+    addEditorComment(editor, draft, trimmed)
+    setDraftBody('')
+    if (filter === 'resolved') setFilter('unresolved')
+  }
+
+  const handleInsertCommentToQa = (comment: NoteComment) => {
+    if (host.readOnly) {
+      new Notice(ui('请先切换到编辑模式再写入正文'))
+      return
+    }
+    const res = insertCommentIntoQa(editor, comment, host.currentFile?.basename)
+    if (res.added > 0) new Notice(ui('已整理入对应章节末尾的 Q&A'))
+    else if (res.skipped > 0) new Notice(ui('该条评论已整理为 Q&A'))
+  }
+
+  const handleOrganizeAllResolvedToQa = () => {
+    if (host.readOnly) {
+      new Notice(ui('请先切换到编辑模式再写入正文'))
+      return
+    }
+    const resolvedItems = ordered.filter(c => c.resolved)
+    if (!resolvedItems.length) {
+      new Notice(ui('当前没有可整理的已解决评论'))
+      return
+    }
+    const res = insertCommentsIntoQa(editor, resolvedItems, host.currentFile?.basename)
+    if (res.added > 0) {
+      new Notice(ui('已整理 {count} 条评论为 Q&A', { count: res.added }))
+    } else if (res.skipped > 0) {
+      new Notice(ui('所有已解决评论均已整理为 Q&A'))
+    }
+  }
+
+  return (
+    <div className="blo-comments-pane">
+      <div className="blo-comments-header">
+        <div className="blo-comments-tabs" role="tablist" aria-label={ui('评论筛选')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === 'unresolved'}
+            className={filter === 'unresolved' ? 'blo-comments-tab is-active' : 'blo-comments-tab'}
+            onClick={() => setFilter('unresolved')}
+          >
+            {ui('未解决')} <span className="blo-comments-count">{unresolvedCount}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === 'resolved'}
+            className={filter === 'resolved' ? 'blo-comments-tab is-active' : 'blo-comments-tab'}
+            onClick={() => setFilter('resolved')}
+          >
+            {ui('已解决')} <span className="blo-comments-count">{resolvedCount}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === 'all'}
+            className={filter === 'all' ? 'blo-comments-tab is-active' : 'blo-comments-tab'}
+            onClick={() => setFilter('all')}
+          >
+            {ui('全部')}
+          </button>
+        </div>
+
+        {filter !== 'all' && (
+          <div className="blo-comments-ai-bar">
+            {filter === 'resolved' ? (
+              <button
+                type="button"
+                className="blo-comments-ai-copy mod-cta"
+                disabled={pendingQaCount === 0 || host.readOnly}
+                aria-label={ui('将当前笔记中所有尚未整理的已解决评论，按所属章节写入对应标题末尾的 Q&A 列表')}
+                data-tooltip-position="bottom"
+                onClick={handleOrganizeAllResolvedToQa}
+              >
+                {ui('一键整理为Q&A')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="blo-comments-ai-copy mod-cta"
+                disabled={unresolvedCount === 0}
+                aria-label={ui('打包复制当前笔记所有未解决的划线疑问与定位信息，方便一次性发给 AI 逐条解答')}
+                data-tooltip-position="bottom"
+                onClick={() => host.copyCommentsForAi('minimal')}
+              >
+                {ui('一键复制为AI引用')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="blo-comments-list" ref={listRef}>
+        {draft && (
+          <div className="blo-comment-card is-draft">
+            <div className="blo-comment-card-head">
+              <span className="blo-comment-badge">{ui('新评论')}</span>
+            </div>
+            <div className="blo-comment-quote">{draft.quote}</div>
+            <textarea
+              ref={draftInputRef}
+              className="blo-comment-textarea"
+              rows={3}
+              value={draftBody}
+              placeholder={ui('写下评论…')}
+              onChange={e => setDraftBody(e.target.value)}
+              onKeyDown={e => handleCommentTextareaKeyDown(
+                e,
+                draftBody,
+                setDraftBody,
+                submitDraft,
+                () => setCommentDraft(editor, null),
+              )}
+            />
+            <div className="blo-comment-editor-actions">
+              <button type="button" className="blo-comment-btn" onClick={() => setCommentDraft(editor, null)}>
+                {ui('取消')}
+              </button>
+              <button type="button" className="blo-comment-btn mod-cta" disabled={!draftBody.trim()} onClick={submitDraft}>
+                {ui('保存')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {visible.length === 0 && !draft && (
+          <div className="blo-comments-empty">
+            {filter === 'unresolved' && ordered.length > 0
+              ? ui('所有评论都已解决')
+              : ui('选中正文文字后，点击工具栏评论图标或右键「添加评论」')}
+          </div>
+        )}
+
+        {visible.map(comment => {
+          const res = resolvedMap.resolved.get(comment.id)
+          const breadcrumb = res ? headingBreadcrumbForBlock(editor, res.blockIndex) : []
+          const line = lineMap.get(comment.id) ?? comment.line
+          const isEditing = editingId === comment.id
+          const isReplying = replyingToId === comment.id
+          const num = unresolvedOrder.get(comment.id)
+          const isActive = activeId === comment.id
+          const confirmingDeleteComment = pendingDelete?.kind === 'comment' && pendingDelete.commentId === comment.id
+          const organizedQa = findOrganizedQaBlock(editor, comment)
+
+          return (
+            <div
+              key={comment.id}
+              data-comment-card={comment.id}
+              className={`blo-comment-card${isActive ? ' is-active' : ''}${comment.resolved ? ' is-resolved' : ''}`}
+              onClick={() => setActiveCommentId(editor, comment.id)}
+            >
+              <div className="blo-comment-card-head">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={comment.resolved}
+                  disabled={host.readOnly}
+                  className={`blo-comment-check${comment.resolved ? ' is-checked' : ''}`}
+                  aria-label={comment.resolved ? ui('标记为未解决') : ui('标记为已解决')}
+                  onClick={e => {
+                    e.stopPropagation()
+                    updateEditorComment(editor, comment.id, { resolved: !comment.resolved })
+                  }}
+                >
+                  <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                  </svg>
+                </button>
+                {num !== undefined && <span className="blo-comment-num">#{num}</span>}
+
+                <span className="blo-comment-meta" title={breadcrumb.join(' > ')}>
+                  {breadcrumb.length ? breadcrumb[breadcrumb.length - 1] : ''}
+                  {line ? `${breadcrumb.length ? ' · ' : ''}L${line}` : ''}
+                </span>
+
+                {res && !res.anchored && (
+                  <span className="blo-comment-stale">{ui('原文已变更')}</span>
+                )}
+
+                <div className={`blo-comment-card-tools${confirmingDeleteComment ? ' is-visible' : ''}`} onClick={e => e.stopPropagation()}>
+                  {!comment.resolved && !confirmingDeleteComment && (
+                    <button
+                      type="button"
+                      className="blo-comment-icon-btn"
+                      aria-label={ui('复制此条给 AI')}
+                      onClick={() => host.copyCommentsForAi('minimal', comment.id)}
+                    >
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <rect x="9" y="9" width="11" height="11" rx="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                      </svg>
+                    </button>
+                  )}
+                  {!host.readOnly && (
+                    <>
+                      {!confirmingDeleteComment && !organizedQa && (
+                        <button
+                          type="button"
+                          className="blo-comment-icon-btn"
+                          aria-label={ui('编辑评论')}
+                          onClick={() => {
+                            setEditingId(comment.id)
+                            setEditingBody(comment.body)
+                            if (replyingToId === comment.id) {
+                              setReplyingToId(null)
+                              setReplyBody('')
+                            }
+                          }}
+                        >
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                            <path d="M12 20h9" />
+                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
+                        </button>
+                      )}
+                      {confirmingDeleteComment ? (
+                        <button
+                          type="button"
+                          className="blo-comment-confirm-delete"
+                          data-blo-delete-confirm="true"
+                          onClick={() => {
+                            setPendingDelete(null)
+                            deleteEditorComment(editor, comment.id)
+                          }}
+                        >
+                          {ui('确认删除')}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="blo-comment-icon-btn is-danger"
+                          data-blo-delete-confirm="true"
+                          aria-label={ui('删除评论')}
+                          onClick={() => setPendingDelete({ kind: 'comment', commentId: comment.id })}
+                        >
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                            <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                          </svg>
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div
+                role="button"
+                tabIndex={0}
+                className="blo-comment-quote is-clickable"
+                aria-label={ui('定位到正文')}
+                onClick={e => {
+                  e.stopPropagation()
+                  host.navigateToComment(comment.id)
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    host.navigateToComment(comment.id)
+                  }
+                }}
+              >
+                {comment.quote}
+              </div>
+
+              {isEditing ? (
+                <div className="blo-comment-edit-box" onClick={e => e.stopPropagation()}>
+                  <textarea
+                    className="blo-comment-textarea"
+                    rows={3}
+                    autoFocus
+                    value={editingBody}
+                    onChange={e => setEditingBody(e.target.value)}
+                    onKeyDown={e => handleCommentTextareaKeyDown(
+                      e,
+                      editingBody,
+                      setEditingBody,
+                      () => {
+                        if (editingBody.trim()) {
+                          updateEditorComment(editor, comment.id, { body: editingBody.trim() })
+                          setEditingId(null)
+                        }
+                      },
+                      () => setEditingId(null),
+                    )}
+                  />
+                  <div className="blo-comment-editor-actions">
+                    <button type="button" className="blo-comment-btn" onClick={() => setEditingId(null)}>
+                      {ui('取消')}
+                    </button>
+                    <button
+                      type="button"
+                      className="blo-comment-btn mod-cta"
+                      disabled={!editingBody.trim()}
+                      onClick={() => {
+                        updateEditorComment(editor, comment.id, { body: editingBody.trim() })
+                        setEditingId(null)
+                      }}
+                    >
+                      {ui('保存')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <CollapsibleCommentText text={comment.body} className="blo-comment-body" />
+              )}
+
+              {organizedQa ? (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className="blo-comment-qa-link"
+                  aria-label={ui('跳转到正文中的 Q&A')}
+                  onClick={e => {
+                    e.stopPropagation()
+                    const liveQa = findOrganizedQaBlock(editor, comment)
+                    if (liveQa) host.navigateToQaBlock(liveQa.blockId)
+                    else syncQaBlockPresence(editor)
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      const liveQa = findOrganizedQaBlock(editor, comment)
+                      if (liveQa) host.navigateToQaBlock(liveQa.blockId)
+                      else syncQaBlockPresence(editor)
+                    }
+                  }}
+                >
+                  <div className="blo-comment-qa-link-head">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M7 17 17 7" />
+                      <path d="M8 7h9v9" />
+                    </svg>
+                    <span>{ui('已整理为 Q&A')}</span>
+                  </div>
+                  {organizedQa.preview && (
+                    <div className="blo-comment-qa-link-preview">{organizedQa.preview}</div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {!!comment.replies?.length && (
+                    <div className="blo-comment-replies" onClick={e => e.stopPropagation()}>
+                      {comment.replies.map(reply => {
+                        const editingThisReply = editingReply?.commentId === comment.id && editingReply.replyId === reply.id
+                        return (
+                          <div key={reply.id} className="blo-comment-reply">
+                            {editingThisReply ? (
+                              <>
+                                <textarea
+                                  className="blo-comment-textarea"
+                                  rows={3}
+                                  autoFocus
+                                  value={editingReply.body}
+                                  onChange={e => setEditingReply({ ...editingReply, body: e.target.value })}
+                                  onKeyDown={e => handleCommentTextareaKeyDown(
+                                    e,
+                                    editingReply.body,
+                                    next => setEditingReply({ ...editingReply, body: next }),
+                                    () => {
+                                      if (editingReply.body.trim()) {
+                                        updateCommentReply(editor, comment.id, reply.id, editingReply.body)
+                                        setEditingReply(null)
+                                      }
+                                    },
+                                    () => setEditingReply(null),
+                                  )}
+                                />
+                                <div className="blo-comment-editor-actions">
+                                  <button type="button" className="blo-comment-btn" onClick={() => setEditingReply(null)}>
+                                    {ui('取消')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="blo-comment-btn mod-cta"
+                                    disabled={!editingReply.body.trim()}
+                                    onClick={() => {
+                                      updateCommentReply(editor, comment.id, reply.id, editingReply.body)
+                                      setEditingReply(null)
+                                    }}
+                                  >
+                                    {ui('保存')}
+                                  </button>
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <CollapsibleCommentText text={reply.body} className="blo-comment-reply-body" />
+                                {!host.readOnly && (
+                                  <div className="blo-comment-reply-actions">
+                                    {filter === 'resolved' && comment.resolved && (
+                                      <button
+                                        type="button"
+                                        className="blo-comment-link-btn"
+                                        aria-label={ui('整理到对应章节末尾的 Q&A 列表')}
+                                        onClick={() => handleInsertCommentToQa(comment)}
+                                      >
+                                        {ui('整理为Q&A')}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="blo-comment-link-btn"
+                                      onClick={() => setEditingReply({ commentId: comment.id, replyId: reply.id, body: reply.body })}
+                                    >
+                                      {ui('编辑')}
+                                    </button>
+                                    {pendingDelete?.kind === 'reply' && pendingDelete.commentId === comment.id && pendingDelete.replyId === reply.id ? (
+                                      <button
+                                        type="button"
+                                        className="blo-comment-confirm-delete"
+                                        data-blo-delete-confirm="true"
+                                        onClick={() => {
+                                          setPendingDelete(null)
+                                          deleteCommentReply(editor, comment.id, reply.id)
+                                        }}
+                                      >
+                                        {ui('确认删除')}
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="blo-comment-link-btn is-danger"
+                                        data-blo-delete-confirm="true"
+                                        onClick={() => setPendingDelete({ kind: 'reply', commentId: comment.id, replyId: reply.id })}
+                                      >
+                                        {ui('删除')}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {!host.readOnly && !isEditing && editingReply?.commentId !== comment.id && (() => {
+                    const hasReply = !!comment.replies?.length
+                    const showFooterOrganize = filter === 'resolved' && comment.resolved && !hasReply
+                    const showReply = !hasReply
+                    if (!isReplying && !showFooterOrganize && !showReply) return null
+                    return (
+                      <div className="blo-comment-footer" onClick={e => e.stopPropagation()}>
+                        {isReplying ? (
+                          <div className="blo-comment-edit-box">
+                            <textarea
+                              className="blo-comment-textarea"
+                              rows={3}
+                              autoFocus
+                              value={replyBody}
+                              placeholder={ui('添加回复…')}
+                              onChange={e => setReplyBody(e.target.value)}
+                              onKeyDown={e => handleCommentTextareaKeyDown(
+                                e,
+                                replyBody,
+                                setReplyBody,
+                                () => {
+                                  if (replyBody.trim()) {
+                                    addCommentReply(editor, comment.id, replyBody)
+                                    setReplyBody('')
+                                    setReplyingToId(null)
+                                  }
+                                },
+                                () => {
+                                  setReplyBody('')
+                                  setReplyingToId(null)
+                                },
+                              )}
+                            />
+                            <div className="blo-comment-editor-actions">
+                              <button type="button" className="blo-comment-btn" onClick={() => { setReplyBody(''); setReplyingToId(null) }}>
+                                {ui('取消')}
+                              </button>
+                              <button
+                                type="button"
+                                className="blo-comment-btn mod-cta"
+                                disabled={!replyBody.trim()}
+                                onClick={() => {
+                                  addCommentReply(editor, comment.id, replyBody)
+                                  setReplyBody('')
+                                  setReplyingToId(null)
+                                }}
+                              >
+                                {ui('保存回复')}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            {showFooterOrganize && (
+                              <button
+                                type="button"
+                                className="blo-comment-qa-btn"
+                                aria-label={ui('整理到对应章节末尾的 Q&A 列表')}
+                                onClick={() => handleInsertCommentToQa(comment)}
+                              >
+                                {ui('整理为Q&A')}
+                              </button>
+                            )}
+                            {showReply && (
+                              <button
+                                type="button"
+                                className="blo-comment-reply-trigger"
+                                onClick={() => { setReplyingToId(comment.id); setReplyBody('') }}
+                              >
+                                {ui('回复')}
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )
+                  })()}
+                </>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export class CommentsView extends ItemView {
+  private plugin: BloEditorPlugin
+  private root: Root | null = null
+  private currentHost: BloView | null = null
+  private stopPluginSync: (() => void) | null = null
+  private revealSeq = 0
+  private revealRequest: { commentId: string; seq: number } | null = null
+
+  constructor(leaf: WorkspaceLeaf, plugin: BloEditorPlugin) {
+    super(leaf)
+    this.plugin = plugin
+  }
+
+  getViewType(): string {
+    return VIEW_TYPE_BLO_COMMENTS
+  }
+
+  getDisplayText(): string {
+    return ui('评论')
+  }
+
+  getIcon(): string {
+    return 'message-square'
+  }
+
+  async onOpen(): Promise<void> {
+    this.contentEl.empty()
+    this.contentEl.addClass('blo-comments-view-content')
+    this.root = createRoot(this.contentEl)
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.syncHost()))
+    this.registerEvent(this.app.workspace.on('layout-change', () => this.syncHost()))
+    this.stopPluginSync = this.plugin.onCommentsHostChange(() => this.syncHost())
+    this.syncHost()
+  }
+
+  async onClose(): Promise<void> {
+    this.stopPluginSync?.()
+    this.stopPluginSync = null
+    this.root?.unmount()
+    this.root = null
+    this.currentHost = null
+  }
+
+  setTargetHost(host: BloView | null) {
+    this.currentHost = host
+    this.renderPanel()
+  }
+
+  revealComment(commentId: string) {
+    this.revealRequest = { commentId, seq: ++this.revealSeq }
+    this.renderPanel()
+  }
+
+  syncHost() {
+    const resolved = this.plugin.resolveCommentsHost(this.currentHost)
+    this.currentHost = resolved
+    this.renderPanel()
+  }
+
+  private renderPanel() {
+    if (!this.root) return
+    this.root.render(
+      <CommentsPanel
+        host={this.currentHost}
+        revealRequest={this.revealRequest}
+      />,
+    )
+  }
+}

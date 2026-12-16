@@ -1,9 +1,9 @@
 import type BloEditorPlugin from './main';
 import { ui } from "./wysimark/utils/translations"
-import { FileSystemAdapter, FileView, WorkspaceLeaf, TFile, normalizePath, Plugin, App, MarkdownRenderer, Component, Scope, setIcon, Notice, MarkdownView, resolveSubpath } from 'obsidian';
+import { FileSystemAdapter, FileView, WorkspaceLeaf, TFile, normalizePath, Plugin, App, MarkdownRenderer, Component, Scope, setIcon, Notice, MarkdownView, resolveSubpath, htmlToMarkdown } from 'obsidian';
 import { NoteSync, NoteSyncConflict, NoteSyncView, validateWrite, lockElement } from './note-sync';
 import { getLanguage } from './wysimark/utils/translations';
-import { Editor, Node, Transforms, Element as SlateElement } from 'slate';
+import { Editor, Node, Range, Transforms, Element as SlateElement } from 'slate';
 import { ReactEditor } from 'slate-react';
 import * as React from 'react';
 import { createRoot, Root } from 'react-dom/client';
@@ -48,8 +48,14 @@ import { clearTableCellTextDrag, tableTextDropAllowed } from './wysimark/table-p
 import { clearTextDrag } from './blocks/text-drag';
 import { COPY_AS_AI_QUOTE_COMMAND, prepareAiQuote } from './ai-quote';
 import { addSelectionContextAction } from './selection-context-menu';
+import type { SelectionContextAction } from './selection-context-menu';
 import { trackEditorResize } from './shared-observers';
 import { refreshOutlineForFile } from './outline';
+import { appendCommentsToMarkdown, extractCommentsFromMarkdown } from './comments/codec';
+import { captureCommentDraft, resolveCommentInEditor } from './comments/anchor';
+import { getEditorComments, notifyCommentDocumentChanged, setActiveCommentId, setCommentDraft, setEditorComments, setEditorCommentsPersistHandler } from './comments/store';
+import { buildCommentsAiPrompt } from './comments/ai-export';
+import type { CommentExportMode, NoteComment } from './comments/types';
 
 export const VIEW_TYPE_BLO = 'blo-view';
 const noteSync = new NoteSync();
@@ -520,6 +526,7 @@ export class BloView extends FileView {
   fileContent: string = '';
   private frontmatter: string = '';  // Store frontmatter separately
   private bodyContent: string = '';  // Store body content (without frontmatter)
+  private loadedComments: NoteComment[] = [];
   private lineEnding: LineEnding = '\n';
   private saveTimeout: number | null = null;
   private viewRedirect: number | null = null;
@@ -559,9 +566,12 @@ export class BloView extends FileView {
   private connectEditor = (editor: Editor) => {
     this.editor = editor;
     this.editorFile = this.currentFile;
+    setEditorComments(editor, this.loadedComments);
+    setEditorCommentsPersistHandler(editor, () => this.handleCommentsChange(editor));
     // The outline pane often renders while BloView is still loading/mounting;
     // trigger a refresh now that editor headings (including numbered list headings) are ready.
     refreshOutlineForFile(this.app, this.currentFile);
+    this.plugin.notifyCommentsHostChange();
     const stopWatchingAttachments = this.currentFile ? watchAttachments(this.app, this.currentFile, editor,
       () => (this.plugin as Plugin & { settings: EditorSettings }).settings) : () => {};
     this.findBar?.attach();
@@ -591,6 +601,8 @@ export class BloView extends FileView {
       await this.contentEl.ownerDocument.defaultView!.navigator.clipboard.writeText(link);
     };
     editor.wysimark.openSearch = replace => this.showSearch(replace);
+    editor.wysimark.startComment = () => { void this.startCommentFromSelection(); };
+    editor.wysimark.onCommentMarkClick = id => { this.handleCommentMarkClick(id); };
     editor.wysimark.getBlockSelectShortcut = () => this.plugin.settings.blockSelectShortcut;
     editor.wysimark.handleCommandHotkey = event => this.plugin.editorHotkeys?.handle(editor, event) ?? false;
     editor.wysimark.getHotkeyLabel = (title, fallback) => this.plugin.editorHotkeys?.label(title, fallback);
@@ -621,7 +633,9 @@ export class BloView extends FileView {
     return () => {
       stopRemoteImages();
       stopWatchingAttachments();
+      setEditorCommentsPersistHandler(editor, undefined);
       if (this.editor === editor) { this.editor = null; this.editorFile = null; }
+      this.plugin.notifyCommentsHostChange();
     };
   };
 
@@ -635,6 +649,7 @@ export class BloView extends FileView {
       if (this.currentFile && this.editor) new NoteExportModal(this).open();
     });
     this.modeAction.after(exportAction);
+    this.modeAction.after(this.addAction('message-square', ui('打开评论面板'), () => { void this.plugin.activateCommentsView(this); }));
     this.modeAction.after(this.addAction('presentation', ui('演示模式'), () => { void this.togglePresentation(); }));
     this.scope = new Scope(this.app.scope);
     this.scope.register(null, null, (event) => {
@@ -698,6 +713,155 @@ export class BloView extends FileView {
     return prepareAiQuote(this.editor, host, adapter, this.currentFile.path);
   }
 
+  private resolveSelectionRange(host = this.contentEl.querySelector<HTMLElement>('[data-slate-editor="true"]')): Range | null {
+    if (!this.editor) return null;
+    if (host) {
+      const domSel = host.ownerDocument.getSelection();
+      if (domSel?.anchorNode && domSel.focusNode && host.contains(domSel.anchorNode) && host.contains(domSel.focusNode)) {
+        const range = ReactEditor.toSlateRange(this.editor, domSel, { exactMatch: false, suppressThrow: true });
+        if (range && !Range.isCollapsed(range)) return range;
+      }
+    }
+    if (this.editor.selection && !Range.isCollapsed(this.editor.selection)) return this.editor.selection;
+    return null;
+  }
+
+  prepareCommentAction(host = this.contentEl.querySelector<HTMLElement>('[data-slate-editor="true"]')) {
+    if (this.readOnly || !this.editor || !this.currentFile) return;
+    const range = this.resolveSelectionRange(host);
+    if (!range) return;
+    return () => { void this.startCommentFromSelection(range); };
+  }
+
+  async startCommentFromSelection(explicitRange?: Range) {
+    if (this.readOnly || !this.editor || !this.currentFile) return;
+    const range = explicitRange ?? this.resolveSelectionRange();
+    if (!range || Range.isCollapsed(range)) {
+      new Notice(ui('请先划选要评论的正文文字'));
+      return;
+    }
+    const draft = captureCommentDraft(this.editor, range);
+    if (!draft) {
+      new Notice(ui('所选区域暂无可评论的文字'));
+      return;
+    }
+    setCommentDraft(this.editor, draft);
+    await this.plugin.activateCommentsView(this);
+  }
+
+  private handleCommentMarkClick(commentId: string) {
+    if (!this.editor) return;
+    setActiveCommentId(this.editor, commentId);
+    void this.plugin.activateCommentsView(this, commentId);
+  }
+
+  navigateToComment(commentId: string) {
+    const editor = this.editor;
+    if (!editor) return;
+    const targetComment = getEditorComments(editor).find(c => c.id === commentId);
+    if (!targetComment) return;
+    setActiveCommentId(editor, commentId);
+    void this.app.workspace.revealLeaf(this.leaf);
+    const resolved = resolveCommentInEditor(editor, targetComment);
+    if (!resolved) {
+      new Notice(ui('未找到该评论对应的正文位置'));
+      return;
+    }
+    const revealed = revealFoldedSelection(editor, resolved.range ?? Editor.range(editor, resolved.blockPath));
+    const scrollToTarget = () => {
+      if (this.editor !== editor) return;
+      const mark = this.contentEl.querySelector<HTMLElement>(`[data-blo-comment-id="${commentId}"]`);
+      let target: HTMLElement | null = mark;
+      if (!target) {
+        try {
+          target = ReactEditor.toDOMNode(editor, editor.children[resolved.blockIndex]);
+        } catch { target = null; }
+      }
+      if (!target || !target.isConnected) return;
+      const toolbar = this.containerEl.querySelector<HTMLElement>('[data-wysimark-toolbar]');
+      target.style.scrollMarginTop = `${toolbar ? toolbar.getBoundingClientRect().height + 24 : 24}px`;
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      this.flashSearchBlock(target.closest<HTMLElement>('[data-wysimark-block]') ?? target);
+    };
+    const win = this.contentEl.ownerDocument.defaultView;
+    if (revealed && win) win.requestAnimationFrame(() => win.requestAnimationFrame(scrollToTarget));
+    else if (win) win.requestAnimationFrame(scrollToTarget);
+    else scrollToTarget();
+  }
+
+  navigateToQaBlock(blockId: string) {
+    if (!this.editor) return;
+    void this.app.workspace.revealLeaf(this.leaf);
+    this.navigateToBlock(blockId);
+    const win = this.contentEl.ownerDocument.defaultView;
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(blockId)
+      : blockId.replace(/["\\]/g, '\\$&');
+    const flash = () => {
+      const el = this.contentEl.querySelector<HTMLElement>(`[data-block-id="${escaped}"]`);
+      if (el) this.flashSearchBlock(el);
+    };
+    if (win) win.requestAnimationFrame(() => win.requestAnimationFrame(flash));
+    else flash();
+  }
+
+  copyCommentsForAi(mode: CommentExportMode = 'minimal', singleCommentId?: string) {
+    if (!this.editor || !this.currentFile) return;
+    const all = getEditorComments(this.editor);
+    const subset = singleCommentId ? all.filter(c => c.id === singleCommentId) : all.filter(c => !c.resolved);
+    if (!subset.length) {
+      new Notice(ui('当前笔记没有未解决的评论'));
+      return;
+    }
+    const adapter = this.app.vault.adapter;
+    const fullPath = adapter instanceof FileSystemAdapter ? adapter.getFullPath(this.currentFile.path) : this.currentFile.path;
+    const prompt = buildCommentsAiPrompt({
+      editor: this.editor,
+      notePath: fullPath,
+      comments: subset,
+      mode,
+      htmlToMarkdown,
+    });
+    if (!prompt) {
+      new Notice(ui('当前笔记没有未解决的评论'));
+      return;
+    }
+    try {
+      const { clipboard } = require('electron');
+      clipboard.writeText(prompt);
+    } catch {
+      void this.contentEl.ownerDocument.defaultView?.navigator.clipboard?.writeText(prompt);
+    }
+    new Notice(singleCommentId
+      ? ui('已复制该条评论给 AI')
+      : ui('已复制 {count} 条未解决评论给 AI', { count: subset.length }));
+  }
+
+  private composeFileContent(body: string, comments: readonly NoteComment[]): string {
+    const normalizedBody = withLineEnding(body, this.lineEnding);
+    const withComments = appendCommentsToMarkdown(normalizedBody, comments);
+    return combineFrontmatter(this.frontmatter, withComments);
+  }
+
+  private handleCommentsChange(editor: Editor) {
+    if (this.editor !== editor || this.readOnly) return;
+    // Synchronize Editable's prevValue / lastEmittedValueRef first so subsequent
+    // React renders never mistake a comment-triggered body update for an external
+    // reload and jump the viewport back to the top of the document.
+    editor.wysimark.flushMarkdownChange?.();
+    this.loadedComments = getEditorComments(editor);
+    const body = withLineEnding(editor.getMarkdown(), this.lineEnding);
+    this.bodyContent = body;
+    this.lastEditorMarkdown = editor.getMarkdown();
+    this.fileContent = this.composeFileContent(body, this.loadedComments);
+    this.isDirty = true;
+    if (this.saveTimeout) window.clearTimeout(this.saveTimeout);
+    this.saveTimeout = window.setTimeout(() => {
+      this.saveTimeout = null;
+      void this.saveFile().catch(error => this.reportSyncError(error));
+    }, 300);
+  }
+
   async onOpen(): Promise<void> {
     await super.onOpen();
     // Get the content container
@@ -747,13 +911,25 @@ export class BloView extends FileView {
       const target = event.target;
       const host = isDomElement(target) && target.closest<HTMLElement>('[data-slate-editor="true"]');
       if (!host || target.closest('button,input,textarea,[contenteditable="false"]')) return;
+      const actions: SelectionContextAction[] = [];
+      const comment = this.prepareCommentAction(host);
+      if (comment) {
+        actions.push({
+          label: ui('添加评论'),
+          hotkeys: this.plugin.editorHotkeys?.commandHotkeys('add-comment'),
+          run: comment,
+        });
+      }
       const copy = this.prepareAiQuoteCopy(host);
-      if (!copy) return;
-      addSelectionContextAction(event, host, !this.readOnly, {
-        label: ui('复制为 AI 引用'),
-        hotkeys: this.plugin.editorHotkeys?.commandHotkeys(COPY_AS_AI_QUOTE_COMMAND),
-        run: copy,
-      });
+      if (copy) {
+        actions.push({
+          label: ui('复制为 AI 引用'),
+          hotkeys: this.plugin.editorHotkeys?.commandHotkeys(COPY_AS_AI_QUOTE_COMMAND),
+          run: copy,
+        });
+      }
+      if (!actions.length) return;
+      addSelectionContextAction(event, host, !this.readOnly, actions);
     });
     let bottomClick = false;
     this.registerDomEvent(contentEl, 'mousedown', event => {
@@ -1185,10 +1361,12 @@ export class BloView extends FileView {
     this.currentFile = file;
     const rawContent = await this.app.vault.cachedRead(file);
 
-    // Extract frontmatter and body
-    const { frontmatter, body } = extractFrontmatter(rawContent);
+    // Extract frontmatter, editable body, and trailing comments block
+    const { frontmatter, body: rawBody } = extractFrontmatter(rawContent);
+    const { body, comments } = extractCommentsFromMarkdown(rawBody);
     this.frontmatter = frontmatter;
     this.bodyContent = body;
+    this.loadedComments = comments;
     this.fileContent = rawContent;
     this.savedContent = rawContent;
     this.lineEnding = getLineEnding(rawContent);
@@ -1215,10 +1393,12 @@ export class BloView extends FileView {
     if (this.currentFile !== file) return;
     if (this.hasUnsavedChanges()) throw new NoteSyncConflict();
 
-    // Extract frontmatter and body
-    const { frontmatter, body } = extractFrontmatter(rawContent);
+    // Extract frontmatter, editable body, and trailing comments block
+    const { frontmatter, body: rawBody } = extractFrontmatter(rawContent);
+    const { body, comments } = extractCommentsFromMarkdown(rawBody);
     this.frontmatter = frontmatter;
     this.bodyContent = body;
+    this.loadedComments = comments;
     this.fileContent = rawContent;
     this.savedContent = rawContent;
     this.lineEnding = getLineEnding(rawContent);
@@ -1388,9 +1568,11 @@ export class BloView extends FileView {
     if (this.readOnly) return;
     markdown = withLineEnding(markdown, this.lineEnding);
     if (markdown === this.bodyContent) return;
-    // Update body content and combine with frontmatter for full file content
+    if (this.editor) notifyCommentDocumentChanged(this.editor);
+    // Update body content and combine with frontmatter & comments for full file content
     this.bodyContent = markdown;
-    this.fileContent = combineFrontmatter(this.frontmatter, markdown);
+    const comments = this.editor ? getEditorComments(this.editor) : this.loadedComments;
+    this.fileContent = this.composeFileContent(markdown, comments);
     this.isDirty = true;
 
     // Auto-save with debounce (1 second delay)

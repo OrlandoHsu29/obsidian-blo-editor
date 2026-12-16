@@ -68,5 +68,5 @@ test('collapse order hides optional tools right-to-left before any memo primary 
  const primaryIndices=items.flatMap((item,index)=>item!=='divider'&&primary.has(item)?[index]:[]).reverse();
  assert.deepEqual(collapseOrder,[...optionalIndices,...primaryIndices]);
  const idFor=item=>toolbarGroups.flat().find(entry=>entry.item===item)?.id;
- assert.deepEqual(collapseOrder.slice(0,5).map(index=>idFor(items[index])),['find-replace','drawing','horizontal-rule','code-block','quote']);
+ assert.deepEqual(collapseOrder.slice(0,5).map(index=>idFor(items[index])),['find-replace','add-comment','drawing','horizontal-rule','code-block']);
 });

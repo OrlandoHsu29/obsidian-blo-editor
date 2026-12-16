@@ -812,6 +812,8 @@ body.glimmer-memo-window.blo-memo-panel-managed .workspace-leaf-content[data-typ
 /* Note export uses Obsidian's native modal, buttons and theme colors. */
 .modal.blo-note-export-modal { width:860px; max-width:calc(100vw - 40px); container:blo-note-export / inline-size; }
 .blo-note-export-modal .modal-content { overflow-y:auto; }
+.blo-export-comment-option { padding: 10px 14px; margin-bottom: 10px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m, 8px); background: var(--background-secondary); }
+.blo-export-comment-option.setting-item { border-top: 1px solid var(--background-modifier-border); }
 .blo-export-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; padding:4px 0 8px; }
 .blo-export-card { display:flex; flex-direction:column; min-width:0; padding:20px; border:1px solid var(--background-modifier-border); border-radius:var(--radius-l,12px); background:var(--background-primary); }
 .blo-export-card-main { display:grid; grid-template-columns:72px minmax(0,1fr); gap:18px; align-items:stretch; margin-bottom:12px; flex-shrink:0; }
@@ -1316,3 +1318,706 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
 .blo-link-preview .blo-table-frame::after { background:linear-gradient(to left,var(--background-primary),transparent); }
 
 .blo-attachment-warning { margin-top: 6px; color: var(--text-warning, var(--text-muted)); font-size: var(--font-ui-smaller); line-height: 1.45; white-space: normal; }
+
+/* Inline comments: subtle underline decoration and right-sidebar panel */
+.wysimark-editor .blo-comment-mark {
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, #d97706 72%, transparent);
+  border-radius: 2px;
+  padding-bottom: 1px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.theme-dark .wysimark-editor .blo-comment-mark {
+  background: color-mix(in srgb, #f59e0b 18%, transparent);
+  border-bottom-color: color-mix(in srgb, #fbbf24 70%, transparent);
+}
+.wysimark-editor .blo-comment-mark.is-active {
+  background: color-mix(in srgb, #f59e0b 28%, transparent);
+  border-bottom-color: #d97706;
+}
+.theme-dark .wysimark-editor .blo-comment-mark.is-active {
+  background: color-mix(in srgb, #f59e0b 32%, transparent);
+  border-bottom-color: #fbbf24;
+}
+.wysimark-editor .blo-math[data-blo-math="inline"][data-blo-comment="true"] {
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, #d97706 72%, transparent);
+  border-radius: 2px;
+}
+.theme-dark .wysimark-editor .blo-math[data-blo-math="inline"][data-blo-comment="true"] {
+  background: color-mix(in srgb, #f59e0b 18%, transparent);
+  border-bottom-color: color-mix(in srgb, #fbbf24 70%, transparent);
+}
+.wysimark-editor .blo-math[data-blo-math="inline"][data-blo-comment-active="true"] {
+  background: color-mix(in srgb, #f59e0b 28%, transparent);
+  border-bottom-color: #d97706;
+}
+.theme-dark .wysimark-editor .blo-math[data-blo-math="inline"][data-blo-comment-active="true"] {
+  background: color-mix(in srgb, #f59e0b 32%, transparent);
+  border-bottom-color: #fbbf24;
+}
+.blo-comment-float-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+}
+@keyframes blo-comment-badge-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.blo-comment-float-layer button.blo-comment-float-badge {
+  position: fixed;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  margin: 0;
+  padding: 0 !important;
+  box-sizing: border-box;
+  line-height: 1;
+  border: 1px solid color-mix(in srgb, #d97706 42%, var(--background-modifier-border));
+  border-radius: 6px;
+  background: var(--background-primary);
+  color: #d97706;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  animation: blo-comment-badge-in 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+.blo-comment-float-layer button.blo-comment-float-badge svg {
+  display: block;
+  flex: 0 0 auto;
+}
+.blo-comment-float-layer button.blo-comment-float-badge:hover {
+  background: color-mix(in srgb, #f59e0b 16%, var(--background-primary));
+  border-color: color-mix(in srgb, #d97706 72%, transparent);
+  color: #b45309;
+  transform: translateY(-1px);
+}
+.blo-comment-float-layer button.blo-comment-float-badge:active {
+  transform: translateY(0) scale(0.96);
+}
+.theme-dark .blo-comment-float-layer button.blo-comment-float-badge {
+  background: color-mix(in srgb, var(--background-primary) 78%, var(--background-secondary-alt, #2a2a2a) 22%);
+  border-color: color-mix(in srgb, #fbbf24 44%, var(--background-modifier-border));
+  color: #fbbf24;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.36);
+}
+.theme-dark .blo-comment-float-layer button.blo-comment-float-badge:hover {
+  background: color-mix(in srgb, #f59e0b 22%, var(--background-primary));
+  border-color: color-mix(in srgb, #fbbf24 74%, transparent);
+  color: #fde68a;
+}
+
+.blo-comments-view-content {
+  padding: 0 !important;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.blo-comments-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+}
+/* Strip Obsidian's default 3D button shadows everywhere inside the comments sidebar. */
+.blo-comments-pane button {
+  box-shadow: none !important;
+}
+.blo-comments-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 60%, transparent);
+  background: transparent;
+}
+/* Segmented pill control matching the link/attachment dialog (.wysimark-menu-tabs). */
+.blo-comments-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--background-modifier-hover);
+  box-sizing: border-box;
+}
+.blo-comments-pane button.blo-comments-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal, 400);
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comments-pane button.blo-comments-tab:hover:not(.is-active) {
+  color: var(--text-normal);
+  background: color-mix(in srgb, var(--background-primary) 45%, transparent);
+}
+.blo-comments-pane button.blo-comments-tab.is-active {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-weight: var(--font-medium, 500);
+}
+.theme-dark .blo-comments-pane button.blo-comments-tab.is-active {
+  background: color-mix(in srgb, var(--background-secondary) 78%, var(--text-normal) 22%);
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover) !important;
+}
+.blo-comments-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.blo-comments-tab.is-active .blo-comments-count {
+  color: var(--text-muted);
+}
+.blo-comments-ai-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.blo-comments-pane button.blo-comments-ai-copy {
+  flex: 1 1 auto;
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent, #fff);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium, 500);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, filter 120ms ease;
+}
+.blo-comments-pane button.blo-comments-ai-copy:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.blo-comments-pane button.blo-comments-ai-copy:disabled {
+  background: var(--background-modifier-hover);
+  color: var(--text-faint);
+  opacity: 1;
+  cursor: default;
+}
+.blo-comments-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.blo-comments-empty {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.65;
+}
+.blo-comment-card {
+  --blo-comment-card-bg: var(--background-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 13px 10px;
+  border: 1px solid color-mix(in srgb, var(--background-modifier-border) 72%, transparent);
+  border-radius: 10px;
+  background: var(--blo-comment-card-bg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease, opacity 140ms ease;
+}
+.blo-comment-card:hover {
+  border-color: var(--background-modifier-border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.055);
+}
+.blo-comment-card.is-active,
+.blo-comment-card.is-draft {
+  border-color: color-mix(in srgb, var(--text-normal) 22%, var(--background-modifier-border));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.075);
+}
+.theme-dark .blo-comment-card {
+  --blo-comment-card-bg: color-mix(in srgb, var(--background-primary) 72%, var(--background-secondary-alt, #2a2a2a) 28%);
+  border-color: color-mix(in srgb, var(--background-modifier-border) 78%, transparent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+.theme-dark .blo-comment-card:hover {
+  border-color: var(--background-modifier-border-hover, var(--background-modifier-border));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.theme-dark .blo-comment-card.is-active,
+.theme-dark .blo-comment-card.is-draft {
+  border-color: color-mix(in srgb, var(--text-normal) 24%, var(--background-modifier-border));
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.36);
+}
+@keyframes blo-comment-card-pulse {
+  0% {
+    background: color-mix(in srgb, #f59e0b 11%, var(--blo-comment-card-bg));
+  }
+  100% {
+    background: var(--blo-comment-card-bg);
+  }
+}
+.blo-comment-card.is-reveal-pulse {
+  animation: blo-comment-card-pulse 720ms ease-out;
+}
+.blo-comment-card.is-resolved {
+  opacity: 0.7;
+}
+.blo-comment-card.is-resolved:hover,
+.blo-comment-card.is-resolved:has(textarea) {
+  opacity: 1;
+}
+.blo-comment-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 22px;
+}
+.blo-comments-pane button.blo-comment-check {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px !important;
+  height: 15px !important;
+  min-width: 15px !important;
+  min-height: 15px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box;
+  border: 1.5px solid color-mix(in srgb, var(--text-muted) 45%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.blo-comments-pane button.blo-comment-check:hover:not(:disabled) {
+  border-color: var(--interactive-accent);
+  color: color-mix(in srgb, var(--interactive-accent) 60%, transparent);
+}
+.blo-comments-pane button.blo-comment-check.is-checked {
+  border-color: var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent, #fff);
+}
+.blo-comments-pane button.blo-comment-check:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.blo-comment-num,
+.blo-comment-badge {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: var(--font-medium, 500);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.blo-comment-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.blo-comment-stale {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-warning, #d97706) 13%, transparent);
+  color: var(--text-warning, #d97706);
+  font-size: 10px;
+  font-weight: var(--font-medium, 500);
+}
+.blo-comment-card-tools {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.blo-comment-card:hover .blo-comment-card-tools,
+.blo-comment-card:focus-within .blo-comment-card-tools,
+.blo-comment-card-tools.is-visible {
+  opacity: 1;
+}
+.blo-comments-pane button.blo-comment-confirm-delete {
+  height: 22px !important;
+  min-height: 22px !important;
+  margin: 0;
+  padding: 0 7px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-error) 14%, transparent);
+  color: var(--text-error);
+  font-size: 11px;
+  font-weight: var(--font-medium, 500);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.blo-comments-pane button.blo-comment-confirm-delete:hover {
+  background: color-mix(in srgb, var(--text-error) 22%, transparent);
+}
+.blo-comments-pane button.blo-comment-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  margin: 0;
+  padding: 0 !important;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comments-pane button.blo-comment-icon-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.blo-comments-pane button.blo-comment-icon-btn.is-danger:hover {
+  background: color-mix(in srgb, var(--text-error) 12%, transparent);
+  color: var(--text-error);
+}
+.blo-comment-quote {
+  flex: 0 0 auto;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+  box-sizing: border-box;
+  height: auto;
+  margin: 0;
+  padding: 1px 4px 1px 8px;
+  text-align: left;
+  border: 0;
+  border-left: 2px solid color-mix(in srgb, #d97706 58%, var(--background-modifier-border));
+  border-radius: 0 5px 5px 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal, 400);
+  line-height: 1.45;
+  white-space: normal;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comment-quote.is-clickable {
+  cursor: pointer;
+}
+.blo-comment-quote.is-clickable:hover {
+  color: var(--text-normal);
+  background: color-mix(in srgb, var(--background-modifier-hover) 50%, transparent);
+}
+.blo-comment-quote:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, transparent);
+  outline-offset: 2px;
+}
+.blo-comment-collapsible {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+.blo-comment-body.is-clamped,
+.blo-comment-reply-body.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+}
+.blo-comments-pane button.blo-comment-expand-btn {
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 2px 0 0;
+  padding: 1px 0 !important;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-accent);
+  font-size: 11px;
+  font-weight: var(--font-medium, 500);
+  line-height: 1.3;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 120ms ease;
+}
+.blo-comments-pane button.blo-comment-expand-btn:hover {
+  opacity: 1;
+  background: transparent;
+}
+.blo-comment-body {
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  font-size: var(--font-ui-small);
+  line-height: 1.58;
+  color: var(--text-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.blo-comment-edit-box {
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.blo-comment-footer .blo-comment-edit-box {
+  flex: 1 1 100%;
+}
+.blo-comments-pane textarea.blo-comment-textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 70px;
+  margin: 0;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  resize: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--background-modifier-hover) 55%, transparent);
+  color: var(--text-normal);
+  font: inherit;
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+  box-shadow: none !important;
+  outline: none !important;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.blo-comments-pane textarea.blo-comment-textarea::placeholder {
+  font-size: var(--font-ui-smaller);
+  color: color-mix(in srgb, var(--text-faint) 72%, transparent);
+}
+.blo-comments-pane textarea.blo-comment-textarea:hover {
+  background: color-mix(in srgb, var(--background-modifier-hover) 72%, transparent);
+}
+.blo-comments-pane textarea.blo-comment-textarea:focus {
+  background: color-mix(in srgb, var(--background-modifier-hover) 38%, var(--background-primary));
+  border-color: color-mix(in srgb, var(--text-normal) 28%, var(--background-modifier-border));
+  box-shadow: none !important;
+  outline: none !important;
+}
+.blo-comment-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+.blo-comments-pane button.blo-comment-btn {
+  height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, filter 120ms ease;
+}
+.blo-comments-pane button.blo-comment-btn:hover:not(:disabled) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.blo-comments-pane button.blo-comment-btn.mod-cta {
+  padding: 0 12px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent, #fff);
+  font-weight: var(--font-medium, 500);
+}
+.blo-comments-pane button.blo-comment-btn.mod-cta:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent, #fff);
+}
+.blo-comments-pane button.blo-comment-btn:disabled {
+  background: color-mix(in srgb, var(--background-modifier-hover) 65%, transparent);
+  color: var(--text-faint);
+  opacity: 1;
+  cursor: default;
+}
+.blo-comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 50%, transparent);
+}
+.blo-comment-qa-link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--background-modifier-hover) 38%, transparent);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.blo-comment-qa-link:hover {
+  background: color-mix(in srgb, var(--background-modifier-hover) 72%, transparent);
+}
+.blo-comment-qa-link:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, transparent);
+  outline-offset: 2px;
+}
+.blo-comment-qa-link-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: var(--font-medium, 500);
+  color: var(--text-accent);
+}
+.blo-comment-qa-link-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.blo-comment-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--background-modifier-hover) 36%, transparent);
+}
+.blo-comment-reply-body {
+  font-size: var(--font-ui-smaller);
+  line-height: 1.55;
+  color: var(--text-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.blo-comment-reply-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.blo-comments-pane button.blo-comment-link-btn {
+  height: 22px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comment-reply:hover button.blo-comment-link-btn {
+  color: var(--text-muted);
+}
+.blo-comments-pane button.blo-comment-link-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.blo-comments-pane button.blo-comment-link-btn.is-danger:hover {
+  background: color-mix(in srgb, var(--text-error) 12%, transparent);
+  color: var(--text-error);
+}
+.blo-comment-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: -2px;
+}
+.blo-comments-pane button.blo-comment-qa-btn {
+  height: 24px !important;
+  min-height: 24px !important;
+  margin: 0;
+  padding: 0 8px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium, 500);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comments-pane button.blo-comment-qa-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.blo-comments-pane button.blo-comment-reply-trigger {
+  height: 24px !important;
+  min-height: 24px !important;
+  margin: 0;
+  padding: 0 10px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium, 500);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comments-pane button.blo-comment-reply-trigger:hover {
+  background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+  color: var(--text-accent);
+}

@@ -36,6 +36,7 @@ export function editorCommands(): EditorCommand[] {
     { id: 'undo', name: ui('撤销'), hotkeys: key('z', 'Mod'), run: e => { if (HistoryEditor.isHistoryEditor(e)) e.undo() } },
     { id: 'redo', name: ui('重做'), hotkeys: [...key('z', 'Mod', 'Shift'), ...key('y', 'Mod')], run: e => { if (HistoryEditor.isHistoryEditor(e)) e.redo() } },
     { id: 'save-note', nativeId: 'editor:save-file', name: ui('保存笔记'), hotkeys: key('s', 'Mod'), run: e => { void e.wysimark.save?.() }, readOnly: true },
+    { id: 'add-comment', name: ui('添加评论'), hotkeys: key('n', 'Mod', 'Alt'), run: e => { e.wysimark.startComment?.() } },
     { id: 'find-text', nativeId: 'editor:open-search', name: ui('查找当前文档'), hotkeys: key('f', 'Mod'), readOnly: true, run: e => e.wysimark.openSearch?.(false) },
     { id: 'replace-text', nativeId: 'editor:open-search-replace', name: ui('替换当前文档'), hotkeys: key('h', 'Mod'), run: e => e.wysimark.openSearch?.(true) },
     { id: 'toggle-reading', nativeId: 'markdown:toggle-preview', name: ui('切换富文本编辑与阅读'), hotkeys: key('p', 'Mod', 'Alt'), readOnly: true, run: e => { void e.wysimark.toggleReading?.() } },

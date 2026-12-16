@@ -14,6 +14,7 @@ import { startPointerSelection } from "../../blocks/pointer-selection"
 import { getTableAxisSelection, isTableCellEditing, subscribeTableAxisSelection, tableCellSelection } from "../table-plugin/cell-selection"
 import { startMathInputDrag } from "./input-drag"
 import { useContinuousInlineMarks } from "../utils/continuous-inline-marks"
+import { getMathCommentDecoration, subscribeEditorComments } from "../../comments/store"
 
 export function MathFormula({ element, attributes, children }: Omit<RenderElementProps, "element"> & { element: MathElement }) {
   const editor = useSlateStatic(), readOnly = useReadOnly(), selected = useSelected()
@@ -21,8 +22,20 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     useCallback(listener => subscribeTableAxisSelection(editor, listener), [editor]),
     () => getTableAxisSelection(editor),
   )
+  const mathCommentKey = useSyncExternalStore(
+    useCallback(listener => subscribeEditorComments(editor, listener), [editor]),
+    () => {
+      if (element.type !== "math-inline") return ""
+      const info = getMathCommentDecoration(editor, element)
+      return info ? `${info.commentId}:${info.active ? 1 : 0}` : ""
+    },
+    () => "",
+  )
+  const [mathCommentId, mathCommentActiveFlag] = mathCommentKey ? mathCommentKey.split(":") : ["", "0"]
   const editingHeight = useMathEditing(editor, element)
   const editing = editingHeight !== undefined && !readOnly
+  const mathCommented = !!mathCommentId && !editing
+  const mathCommentActive = mathCommented && mathCommentActiveFlag === "1"
   const sourceLabel = useId()
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const stopInputDrag = useRef<(() => void) | null>(null)
@@ -139,6 +152,9 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
   }
   const Wrapper = display ? "div" : "span"
   return <Wrapper {...attributes} ref={setWrapper} style={{ ...styled, ...(markBackground ? { "--blo-inline-highlight": markBackground } : undefined) } as React.CSSProperties} data-blo-math={display ? "block" : "inline"}
+    data-blo-comment={mathCommented ? "true" : undefined}
+    data-blo-comment-active={mathCommentActive ? "true" : undefined}
+    data-blo-comment-id={mathCommented ? mathCommentId : undefined}
     className={clsx("blo-math", {
       "is-selected": selected && !readOnly && !inInactiveTableCell,
       "is-editing": editing,

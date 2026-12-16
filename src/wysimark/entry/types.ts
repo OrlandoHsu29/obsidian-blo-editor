@@ -23,6 +23,8 @@ export type WysimarkEditor = {
   wysimark: {
     documentTitle?: ReactNode
     openSearch?: (replace?: boolean) => void
+    startComment?: () => void
+    onCommentMarkClick?: (commentId: string) => void
     getBlockSelectShortcut?: () => boolean
     handleCommandHotkey?: (event: KeyboardEvent) => boolean
     getHotkeyLabel?: (title: string, fallback?: string) => string | undefined
@@ -65,6 +67,8 @@ export type WysimarkEditor = {
       markdown: string
       children: Descendant[]
     }
+    /** Flush any pending throttled Markdown emission so host state and Editable stay synchronized. */
+    flushMarkdownChange?: () => void
 
     /**
      * Handler for saving image to vault

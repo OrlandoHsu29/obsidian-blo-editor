@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),Module=require('node:module');
 const {createEditor,Editor,Node,Transforms}=require('slate'),{withHistory,HistoryEditor}=require('slate-history');
 const m=new Module('table-history.cjs');
-m.require=id=>id==='obsidian'?{getLanguage:()=> 'en',Platform:{isMacOS:false}}:id==='react'?{...require('react'),useRef:value=>({current:value}),useCallback:fn=>fn,useEffect(){}}:require(id);
+m.require=id=>id==='obsidian'?{getLanguage:()=> 'en',Platform:{isMacOS:false}}:id==='react'?{...require('react'),useRef:value=>({current:value}),useCallback:fn=>fn,useEffect(){},useSyncExternalStore:(_s,g)=>g()}:require(id);
 m._compile(buildSync({stdin:{contents:`
  export {Editable} from './src/wysimark/entry';
  export {createWithSink} from './src/wysimark/sink/editor';

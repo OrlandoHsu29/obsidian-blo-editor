@@ -217,7 +217,7 @@ function CommentsPanel({
 
   const lineMap = React.useMemo(
     () => (editor && ordered.length ? resolveCommentLinesInMarkdown(editor.getMarkdown(), ordered) : new Map<string, number>()),
-    [editor, state?.version, ordered.length],
+    [editor, editor?.children, state?.comments],
   )
 
   if (!host || !host.currentFile || !editor || !state || !resolvedMap) {
@@ -322,7 +322,7 @@ function CommentsPanel({
                 data-tooltip-position="bottom"
                 onClick={handleOrganizeAllResolvedToQa}
               >
-                {ui('一键整理为Q&A')}
+                {ui('一键整理为 Q&A')}
               </button>
             ) : (
               <button
@@ -333,7 +333,7 @@ function CommentsPanel({
                 data-tooltip-position="bottom"
                 onClick={() => host.copyCommentsForAi('minimal')}
               >
-                {ui('一键复制为AI引用')}
+                {ui('一键复制为 AI 引用')}
               </button>
             )}
           </div>
@@ -646,7 +646,7 @@ function CommentsPanel({
                                         aria-label={ui('整理到对应章节末尾的 Q&A 列表')}
                                         onClick={() => handleInsertCommentToQa(comment)}
                                       >
-                                        {ui('整理为Q&A')}
+                                        {ui('整理为 Q&A')}
                                       </button>
                                     )}
                                     <button
@@ -748,7 +748,7 @@ function CommentsPanel({
                                 aria-label={ui('整理到对应章节末尾的 Q&A 列表')}
                                 onClick={() => handleInsertCommentToQa(comment)}
                               >
-                                {ui('整理为Q&A')}
+                                {ui('整理为 Q&A')}
                               </button>
                             )}
                             {showReply && (

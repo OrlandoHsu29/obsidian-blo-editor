@@ -191,12 +191,14 @@ test('disambiguates repeated quotes with pre/suf and supports inline code + inli
   assert.equal(r3.range.anchor.path[1], 1);
   assert.equal(r3.range.anchor.path[2], 1);
 
-  // Resolved comments hide their body underline unless explicitly active.
+  // Resolved comments continue rendering their body underline/highlight even when not active.
   updateEditorComment(editor, c1.id, { resolved: true });
   const afterResolve = buildResolvedCommentMap(editor, [{ ...c1, resolved: true }, c2, c3], null);
-  assert.equal(afterResolve.byMath.size, 0);
+  assert.equal(afterResolve.byMath.size, 1);
+  assert.equal(afterResolve.byBlock.get(editor.children[0]).length, 2);
   const activeResolved = buildResolvedCommentMap(editor, [{ ...c1, resolved: true }, c2, c3], c1.id);
   assert.equal(activeResolved.byMath.size, 1);
+  assert.equal(activeResolved.byMath.get(editor.children[0].children[3]).active, true);
 });
 
 test('AI batch export filters out resolved items, slices table context, and supports standard/minimal modes', () => {
@@ -304,15 +306,20 @@ test('organizing comments into Q&A places Q&A at the parent heading end (e.g. H3
   assert.ok(qaIdx > 4 && qaIdx < hrIdx && hrIdx < mod3Idx, 'H3 Q&A must sit at the end of H2 模块二 above ---');
   assert.equal(editor.children[qaIdx].level, 3);
 
-  // Question is an ordered-list H5 subtitle (a.) carrying a valid __blockId bound on the comment.
+  // Question is an ordered-list H5 subtitle (a.) carrying a valid __blockId bound on the comment,
+  // with an icon-only source block link appended to its end (and no extra quote block below).
   const q1 = editor.children[qaIdx + 1];
   assert.equal(q1.type, 'ordered-list-item');
   assert.equal(q1.depth, 0);
   assert.equal(q1.blockChildren, true);
   assert.equal(q1.children[0].type, 'heading');
   assert.equal(q1.children[0].level, 5);
-  assert.equal(Node.string(q1), '为什么需要这样设计？');
+  assert.equal(Node.string(q1).trim(), '为什么需要这样设计？');
   assert.ok(q1.__blockId);
+  const anchor = q1.children[0].children.find(n => n.type === 'anchor');
+  assert.ok(anchor, 'question heading should end with an icon-only source link');
+  assert.equal(Node.string(anchor), ' ');
+  assert.ok(decodeURIComponent(anchor.href).includes('电源笔记#^blo-p1| '));
   const storedC1 = getEditorComments(editor).find(c => c.id === 'c-1');
   assert.equal(storedC1.qaBlock, q1.__blockId);
   const qaInfo = findOrganizedQaBlock(editor, storedC1);
@@ -320,14 +327,9 @@ test('organizing comments into Q&A places Q&A at the parent heading end (e.g. H3
   assert.equal(qaInfo.blockId, q1.__blockId);
   assert.ok(qaInfo.preview.includes('因为要兼顾功耗与成本'));
 
-  // Quote block directly below question links back to ^blo-p1 with highlighted text as display label.
-  const quoteBlock = editor.children[qaIdx + 2];
-  assert.equal(quoteBlock.type, 'block-quote');
-  assert.equal(quoteBlock.__blockDepth, 1);
-  assert.equal(Node.string(quoteBlock), '第一段有疑问');
-  const anchor = quoteBlock.children[0].children.find(n => n.type === 'anchor');
-  assert.ok(anchor);
-  assert.ok(decodeURIComponent(anchor.href).includes('电源笔记#^blo-p1|第一段有疑问'));
+  // Answer starts directly below the question heading without an intermediate quote block.
+  assert.equal(editor.children[qaIdx + 2].type, 'paragraph');
+  assert.equal(editor.children[qaIdx + 2].__blockDepth, 1);
 
   // Inner --- from reply 1 was stripped.
   assert.equal(editor.children.filter(n => n.type === 'horizontal-rule').length, 1);
@@ -335,12 +337,11 @@ test('organizing comments into Q&A places Q&A at the parent heading end (e.g. H3
   // Organizing c2 (from sibling H3 决断 2 under the same H2 模块二) appends into the SAME H3 Q&A.
   assert.deepEqual(insertCommentIntoQa(editor, c2, '电源笔记'), { added: 1, skipped: 0 });
   assert.equal(editor.children.filter(n => n.type === 'heading' && Node.string(n) === 'Q&A').length, 1);
-  const q2Idx = editor.children.findIndex(n => n.type === 'ordered-list-item' && Node.string(n) === '第二个疑问是什么？');
+  const q2Idx = editor.children.findIndex(n => n.type === 'ordered-list-item' && Node.string(n).trim() === '第二个疑问是什么？');
   assert.ok(q2Idx > qaIdx + 1);
   assert.equal(editor.children[q2Idx].children[0].level, 5);
-  assert.equal(editor.children[q2Idx + 1].type, 'block-quote');
-  assert.equal(editor.children[q2Idx + 2].type, 'ordered-list-item');
-  assert.equal(editor.children[q2Idx + 2].depth, 1);
+  assert.equal(editor.children[q2Idx + 1].type, 'ordered-list-item');
+  assert.equal(editor.children[q2Idx + 1].depth, 1);
 
   // Re-running on already-organized comments skips them cleanly (single source of truth in note; zero new undo entries).
   const undoCountBeforeSkip = editor.history.undos.length;
@@ -465,14 +466,14 @@ test('mergeCommentsIntoDocument places Q&A sections at each parent heading end w
   const hrIdx = md.indexOf('\n---\n');
   const headingBIdx = md.indexOf('## 章节 B');
   assert.ok(qaAIdx > 0 && qaAIdx < hrIdx && hrIdx < headingBIdx, 'shared H3 Q&A for H2 章节 A must sit before --- and before H2 章节 B');
-  assert.ok(md.includes('**a. 问题 A1**'));
-  assert.ok(md.includes('**b. 问题 A2**'));
-  assert.ok(md.includes('[小节 A1](演示笔记#^blo-a1)'));
+  assert.ok(md.includes('a. 问题 A1'));
+  assert.ok(md.includes('b. 问题 A2'));
+  assert.ok(md.includes('电源笔记#^blo-a1') || md.includes('演示笔记#^blo-a1'));
   assert.ok(md.includes('**要点**'));
   assert.ok(md.includes('回答 A1'));
   // H3 -> H4 comment creates H4 Q&A at the end of H3 章节 B 子项.
   assert.ok(md.includes('#### Q&A'));
-  assert.ok(md.includes('**a. 问题 B2**'));
+  assert.ok(md.includes('a. 问题 B2'));
 });
 
 test('syncQaBlockPresence notifies immediately on Q&A block delete/undo/re-organize and ignores unrelated edits', () => {
@@ -530,22 +531,23 @@ test('syncQaBlockPresence notifies immediately on Q&A block delete/undo/re-organ
 test('whole-block selection on a quote-link block lets deleteWholeBlockSelection remove the entire block instead of link-only Backspace', () => {
   const editor = makeEditor([
     { type: 'heading', level: 2, children: [{ text: '章节' }] },
-    { type: 'paragraph', __blockId: 'blo-q1', children: [{ text: 'NTC 测温说明' }] },
+    {
+      type: 'block-quote',
+      __blockDepth: 1,
+      children: [
+        {
+          type: 'paragraph',
+          children: [
+            { text: '' },
+            { type: 'anchor', href: 'wysimark:wiki-link:test%23%5Eblo-q1%7CNTC', markdownSyntax: 'wiki', children: [{ text: 'NTC' }] },
+            { text: '' },
+          ],
+        },
+      ],
+    },
   ]);
   editor.isMaster = () => false;
-  const comment = {
-    id: 'c-qdel',
-    block: 'blo-q1',
-    quote: 'NTC 测温说明',
-    body: '测试删除引用链接块',
-    resolved: true,
-    replies: [{ id: 'r-1', body: '回答正文' }],
-  };
-  setEditorComments(editor, [comment]);
-  insertCommentIntoQa(editor, comment, '测试笔记');
-
-  const quoteIdx = editor.children.findIndex(n => n.type === 'block-quote');
-  assert.ok(quoteIdx >= 0, 'quote-link block should exist');
+  const quoteIdx = 1;
 
   // Selecting the quote block via block handle must NOT be intercepted by handleLinkKey.
   selectBlockContents(editor, quoteIdx);

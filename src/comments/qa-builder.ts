@@ -114,37 +114,21 @@ function makeQaHeading(level: number): BloElement {
   } as BloElement
 }
 
-function cleanQuoteDisplay(quote: string): string {
-  return quote.replace(/[\r\n]+/g, ' ').replace(/[|\]]+/g, ' ').replace(/\s+/g, ' ').trim()
+function buildSourceLinkAnchor(blockId?: string, noteBasename?: string): BloElement | null {
+  if (!blockId) return null
+  const target = noteBasename ? `${noteBasename}#^${blockId}` : `#^${blockId}`
+  return {
+    type: 'anchor',
+    href: wikiLinkHref(`${target}| `),
+    children: [{ text: ' ' }],
+  }
 }
 
-function buildQuoteReferenceBlock(quote: string, blockId?: string, noteBasename?: string): BloElement | null {
-  const display = cleanQuoteDisplay(quote)
-  if (!display) return null
-  if (blockId) {
-    const target = noteBasename ? `${noteBasename}#^${blockId}` : `#^${blockId}`
-    const anchor = {
-      type: 'anchor' as const,
-      href: wikiLinkHref(`${target}|${display}`),
-      markdownSyntax: 'wiki' as const,
-      children: [{ text: display }],
-    }
-    return {
-      type: 'block-quote',
-      __blockDepth: 1,
-      children: [
-        {
-          type: 'paragraph',
-          children: [{ text: '' }, anchor, { text: '' }],
-        },
-      ],
-    } as BloElement
-  }
-  return {
-    type: 'block-quote',
-    __blockDepth: 1,
-    children: [{ type: 'paragraph', children: [{ text: display }] }],
-  } as BloElement
+function isLegacyQuoteReferenceBlock(node: Descendant): boolean {
+  if (!Element.isElement(node) || node.type !== 'block-quote' || node.children.length !== 1) return false
+  const para = node.children[0]
+  if (!Element.isElement(para) || para.type !== 'paragraph') return false
+  return para.children.some(child => Element.isElement(child) && child.type === 'anchor')
 }
 
 function readableSnippet(node: Node): string {
@@ -163,8 +147,8 @@ function extractQaPreview(nodes: readonly Descendant[], questionIndex: number): 
   for (let i = questionIndex + 1; i < end && total < MAX_QA_PREVIEW_CHARS; i++) {
     const node = nodes[i]
     if (isEditorSpacer(node)) continue
-    // Skip the leading quote-link block right beneath the question heading.
-    if (i === questionIndex + 1 && Element.isElement(node) && node.type === 'block-quote') continue
+    // Keep backward compatibility with legacy Q&A items that start with a quote-link block.
+    if (i === questionIndex + 1 && isLegacyQuoteReferenceBlock(node)) continue
     if (isHorizontalRule(node)) continue
     const text = readableSnippet(node).replace(/\s+/g, ' ').trim()
     if (!text) continue
@@ -286,8 +270,8 @@ export type BuildCommentQaOptions = {
  * Build a single comment's Q&A entry:
  * - The comment body becomes a depth-0 ordered-list H5 subtitle (`a.`, `b.`, `c.`...)
  *   so it stays out of the outline while remaining foldable and naturally ordered.
- * - Directly beneath the question, an indented quote block links back to the source
- *   block using the highlighted passage (`comment.quote`) as display text.
+ * - When a source block ID is available, an icon-only wiki-link (`[[note#^id| ]]`)
+ *   is appended to the end of the question heading to jump back to the original passage.
  */
 export function buildCommentQaNodes(
   comment: Pick<NoteComment, 'body' | 'quote' | 'block'>,
@@ -307,6 +291,22 @@ export function buildCommentQaNodes(
     questionChildren = [{ text: bodyTrimmed || '...' }]
   }
 
+  const sourceLink = buildSourceLinkAnchor(options.blockId ?? comment.block, options.noteBasename)
+  if (sourceLink) {
+    const last = questionChildren[questionChildren.length - 1]
+    if (last && Text.isText(last)) {
+      const separator = last.text.endsWith(' ') ? '' : ' '
+      questionChildren = [
+        ...questionChildren.slice(0, -1),
+        { ...last, text: `${last.text}${separator}` },
+        sourceLink,
+        { text: '' },
+      ]
+    } else {
+      questionChildren = [...questionChildren, { text: ' ' }, sourceLink, { text: '' }]
+    }
+  }
+
   const questionNode: BloElement = {
     type: 'ordered-list-item',
     depth: 0,
@@ -323,9 +323,6 @@ export function buildCommentQaNodes(
   } as BloElement
 
   const nodes: BloElement[] = [questionNode]
-
-  const quoteBlock = buildQuoteReferenceBlock(comment.quote, options.blockId ?? comment.block, options.noteBasename)
-  if (quoteBlock) nodes.push(quoteBlock)
 
   if (parsedBody.length > 1) {
     for (const extra of parsedBody.slice(1)) {

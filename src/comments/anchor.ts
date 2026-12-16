@@ -333,9 +333,7 @@ export function buildResolvedCommentMap(
     const res = resolveCommentInEditor(editor, comment)
     if (!res) continue
     resolved.set(comment.id, res)
-    // Resolved comments hide their body underline by default unless explicitly active/selected.
     const isActive = activeCommentId === comment.id
-    if (comment.resolved && !isActive) continue
     if (!res.range) continue
 
     const rootNode = editor.children[res.blockIndex]

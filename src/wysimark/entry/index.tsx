@@ -27,6 +27,8 @@ export type { Element, Text } from "./plugins"
 
 export { useEditor }
 
+const EMPTY_DECORATIONS: BaseRange[] = []
+
 function renderLeaf({ children, attributes, leaf }: RenderLeafProps) {
   const decorated = leaf as typeof leaf & { bloComment?: true; bloCommentActive?: true; bloCommentId?: string }
   if (decorated.bloComment) {
@@ -122,15 +124,18 @@ export function Editable({
     }
   }, [])
 
-  const commentVersion = useSyncExternalStore(
+  const commentDecorationKey = useSyncExternalStore(
     useCallback(listener => subscribeEditorComments(editor, listener), [editor]),
-    useCallback(() => getEditorCommentState(editor).version, [editor]),
-    useCallback(() => 0, []),
+    useCallback(() => {
+      const state = getEditorCommentState(editor)
+      return state.comments.length ? state.decorationVersion : -1
+    }, [editor]),
+    useCallback(() => -1, []),
   )
   const decorateComments = useCallback(([node, path]: NodeEntry): BaseRange[] => {
-    if (path.length !== 1) return []
-    return getResolvedComments(editor).byBlock.get(node) ?? []
-  }, [editor, commentVersion])
+    if (path.length !== 1) return EMPTY_DECORATIONS
+    return getResolvedComments(editor).byBlock.get(node) ?? EMPTY_DECORATIONS
+  }, [editor, commentDecorationKey])
 
   /**
    * This is a temporary ref that is only used once to store the initial value
@@ -299,7 +304,7 @@ export function Editable({
       onChange={onSlateChange}
     >
       <SinkEditable
-        decorate={decorateComments}
+        decorate={commentDecorationKey >= 0 ? decorateComments : undefined}
         scrollSelectionIntoView={scrollSelectionIntoView}
         onMouseDownCapture={event => {
           clearTextDrag(editor)

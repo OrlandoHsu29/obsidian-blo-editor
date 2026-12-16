@@ -98,17 +98,26 @@ function computeBadgePosition(host: HTMLElement, commentId: string): BadgePositi
  */
 export function CommentMarkBadge({ readOnly }: { readOnly: boolean }) {
   const editor = useSlateStatic()
+  const enabled = React.useSyncExternalStore(
+    React.useCallback(listener => subscribeEditorComments(editor, listener), [editor]),
+    React.useCallback(() => !editor.wysimark.linkPreview && getEditorCommentState(editor).comments.length > 0, [editor]),
+    React.useCallback(() => false, []),
+  )
+  if (!enabled) return null
+  return <CommentMarkBadgeInner readOnly={readOnly} />
+}
+
+function CommentMarkBadgeInner({ readOnly }: { readOnly: boolean }) {
+  const editor = useSlateStatic()
   const selection = useSlateSelection()
   const focused = useEditorFocused(editor)
 
-  const commentState = React.useSyncExternalStore(
+  const commentVersion = React.useSyncExternalStore(
     React.useCallback(listener => subscribeEditorComments(editor, listener), [editor]),
-    React.useCallback(() => getEditorCommentState(editor), [editor]),
-    React.useCallback(() => null, []),
+    React.useCallback(() => getEditorCommentState(editor).decorationVersion, [editor]),
+    React.useCallback(() => 0, []),
   )
-
-  const hasVisibleComments = !!commentState && commentState.comments.some(c => !c.resolved || c.id === commentState.activeId)
-  const enabled = hasVisibleComments && !editor.wysimark.linkPreview
+  const enabled = true
 
   const [hoverId, setHoverId] = React.useState<string | null>(null)
   const [position, setPosition] = React.useState<BadgePosition | null>(null)
@@ -130,7 +139,7 @@ export function CommentMarkBadge({ readOnly }: { readOnly: boolean }) {
   const caretId = React.useMemo(() => {
     if (!enabled || readOnly || !focused || !selection || !Range.isCollapsed(selection) || suppressedByEditRef.current) return null
     return findCommentIdAtPoint(editor, selection.anchor)
-  }, [enabled, readOnly, focused, editor, selection, commentState?.version])
+  }, [enabled, readOnly, focused, editor, selection, commentVersion])
 
   const shownId = enabled && !selectionExpanded ? (hoverId ?? caretId) : null
 
@@ -236,7 +245,7 @@ export function CommentMarkBadge({ readOnly }: { readOnly: boolean }) {
       scroller?.removeEventListener('scroll', scheduleUpdate)
       win.removeEventListener('resize', scheduleUpdate)
     }
-  }, [editor, shownId, commentState?.version])
+  }, [editor, shownId, commentVersion])
 
   if (!shownId || !position) return null
 

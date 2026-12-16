@@ -14,6 +14,8 @@ export type CommentState = {
   activeId: string | null
   draft: CommentDraft | null
   version: number
+  /** Increments only when editor-body comment decorations (anchors or activeId) change. */
+  decorationVersion: number
 }
 
 type StoreEntry = {
@@ -54,7 +56,7 @@ function getEntry(editor: Editor): StoreEntry {
   let entry = stores.get(editor)
   if (!entry) {
     entry = {
-      state: { comments: [], activeId: null, draft: null, version: 0 },
+      state: { comments: [], activeId: null, draft: null, version: 0, decorationVersion: 0 },
       listeners: new Set(),
     }
     stores.set(editor, entry)
@@ -62,8 +64,12 @@ function getEntry(editor: Editor): StoreEntry {
   return entry
 }
 
-function emit(entry: StoreEntry, persist = false) {
-  entry.state = { ...entry.state, version: entry.state.version + 1 }
+function emit(entry: StoreEntry, persist = false, affectsDecorations = false) {
+  entry.state = {
+    ...entry.state,
+    version: entry.state.version + 1,
+    ...(affectsDecorations ? { decorationVersion: entry.state.decorationVersion + 1 } : {}),
+  }
   entry.cache = undefined
   for (const listener of entry.listeners) listener()
   if (persist) entry.onPersist?.()
@@ -95,6 +101,7 @@ export function setEditorComments(editor: Editor, comments: NoteComment[]): void
     activeId: entry.state.activeId && comments.some(c => c.id === entry.state.activeId) ? entry.state.activeId : null,
     draft: null,
     version: entry.state.version + 1,
+    decorationVersion: entry.state.decorationVersion + 1,
   }
   entry.cache = undefined
   recordQaPresence(editor, comments)
@@ -104,7 +111,12 @@ export function setEditorComments(editor: Editor, comments: NoteComment[]): void
 export function setActiveCommentId(editor: Editor, activeId: string | null): void {
   const entry = getEntry(editor)
   if (entry.state.activeId === activeId) return
-  entry.state = { ...entry.state, activeId, version: entry.state.version + 1 }
+  entry.state = {
+    ...entry.state,
+    activeId,
+    version: entry.state.version + 1,
+    decorationVersion: entry.state.decorationVersion + 1,
+  }
   entry.cache = undefined
   for (const listener of entry.listeners) listener()
 }
@@ -133,7 +145,7 @@ export function addEditorComment(editor: Editor, draft: CommentDraft, body: stri
     activeId: item.id,
     draft: null,
   }
-  emit(entry, true)
+  emit(entry, true, true)
   return item
 }
 
@@ -152,7 +164,7 @@ export function updateEditorComment(
   if (!changed) return
   entry.state = { ...entry.state, comments: next }
   recordQaPresence(editor, next)
-  emit(entry, true)
+  emit(entry, true, false)
 }
 
 /**
@@ -216,7 +228,7 @@ export function deleteEditorComment(editor: Editor, id: string): void {
     activeId: entry.state.activeId === id ? null : entry.state.activeId,
   }
   recordQaPresence(editor, next)
-  emit(entry, true)
+  emit(entry, true, true)
 }
 
 export function addCommentReply(editor: Editor, commentId: string, body: string): void {

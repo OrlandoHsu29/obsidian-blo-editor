@@ -115,7 +115,7 @@ test('Mermaid source switching keeps the clicked block stationary until keyboard
  const {Editable}=compile('src/wysimark/entry/index.tsx',['./*','../*','react','react/*','slate','slate-history','slate-react'],id=>{
   if(id==='react')return {useRef:value=>({current:value}),useCallback:fn=>fn,useEffect:()=>{},useSyncExternalStore:(_s,g)=>g()};
   if(id==='slate-react')return {Slate:'slate',defaultScrollSelectionIntoView:()=>scrollCalls++};
-  if(id.endsWith('/comments/store'))return {subscribeEditorComments:()=>()=>{},getEditorCommentState:()=>({version:0}),getResolvedComments:()=>({byBlock:new Map()})};
+  if(id.endsWith('/comments/store'))return {subscribeEditorComments:()=>()=>{},getEditorCommentState:()=>({version:0,decorationVersion:0,comments:[]}),getResolvedComments:()=>({byBlock:new Map()}),syncQaBlockPresence:()=>{}};
   if(id==='../convert')return {parse:()=>editor.children,serialize:()=> 'source'};
   if(id.endsWith('/throttle'))return {throttle:fn=>Object.assign(fn,{cancel(){},flush(){}})};
   if(id==='./markdown-change-tracker')return {MarkdownChangeTracker:class {next(){}}};

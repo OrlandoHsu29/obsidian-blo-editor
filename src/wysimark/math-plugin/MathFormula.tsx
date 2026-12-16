@@ -22,8 +22,12 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     useCallback(listener => subscribeTableAxisSelection(editor, listener), [editor]),
     () => getTableAxisSelection(editor),
   )
+  const subscribeMathComment = useCallback(
+    (listener: () => void) => (element.type === "math-inline" ? subscribeEditorComments(editor, listener) : () => {}),
+    [editor, element.type],
+  )
   const mathCommentKey = useSyncExternalStore(
-    useCallback(listener => subscribeEditorComments(editor, listener), [editor]),
+    subscribeMathComment,
     () => {
       if (element.type !== "math-inline") return ""
       const info = getMathCommentDecoration(editor, element)
@@ -92,7 +96,7 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     return () => { cancelled = true; target.replaceChildren() }
   }, [element.latex, display, editing])
 
-  useContinuousInlineMarks(wrapper, decorated && !display, { deps: [element.latex] })
+  useContinuousInlineMarks(wrapper, decorated && !display, { deps: [element.latex, readOnly] })
 
   const finish = (moveCaret = false) => {
     editMath(editor)

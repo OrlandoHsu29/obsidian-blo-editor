@@ -5,6 +5,7 @@ import { ReactEditor, useSlateSelection, useSlateStatic } from 'slate-react'
 import { isDomElement } from '../dom-guards'
 import { isPointerSelecting } from '../blocks/pointer-selection'
 import { useEditorFocused } from '../wysimark/entry/use-editor-focused'
+import { getTableAxisSelection, subscribeTableAxisSelection, tableCellSelection } from '../wysimark/table-plugin/cell-selection'
 import { ui } from '../wysimark/utils/translations'
 import { getEditorCommentState, getResolvedComments, subscribeEditorComments } from './store'
 
@@ -117,6 +118,11 @@ function CommentMarkBadgeInner({ readOnly }: { readOnly: boolean }) {
     React.useCallback(() => getEditorCommentState(editor).decorationVersion, [editor]),
     React.useCallback(() => 0, []),
   )
+  const tableAxis = React.useSyncExternalStore(
+    React.useCallback(listener => subscribeTableAxisSelection(editor, listener), [editor]),
+    React.useCallback(() => getTableAxisSelection(editor), [editor]),
+    React.useCallback(() => undefined, []),
+  )
   const enabled = true
 
   const [hoverId, setHoverId] = React.useState<string | null>(null)
@@ -136,12 +142,16 @@ function CommentMarkBadgeInner({ readOnly }: { readOnly: boolean }) {
   }
 
   const selectionExpanded = !!selection && !Range.isCollapsed(selection)
+  const suppressForTextSelection = selectionExpanded && !tableAxis && !tableCellSelection(editor)
   const caretId = React.useMemo(() => {
     if (!enabled || readOnly || !focused || !selection || !Range.isCollapsed(selection) || suppressedByEditRef.current) return null
     return findCommentIdAtPoint(editor, selection.anchor)
   }, [enabled, readOnly, focused, editor, selection, commentVersion])
 
-  const shownId = enabled && !selectionExpanded ? (hoverId ?? caretId) : null
+  const shownId = enabled && !suppressForTextSelection ? (hoverId ?? caretId) : null
+  const shownKind = shownId
+    ? (getEditorCommentState(editor).comments.find(c => c.id === shownId)?.kind ?? 'question')
+    : 'question'
 
   const clearHideTimer = React.useCallback((win?: Window | null) => {
     if (hideTimerRef.current !== null) {
@@ -196,6 +206,25 @@ function CommentMarkBadgeInner({ readOnly }: { readOnly: boolean }) {
     const onMouseDown = (event: MouseEvent) => {
       const target = isDomElement(event.target) ? event.target : null
       if (target && badgeRef.current?.contains(target)) return
+      if (
+        event.button === 0 &&
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !host!.closest('.blo-presentation') &&
+        !target?.closest('a[href]')
+      ) {
+        const mark = target?.closest<HTMLElement>('[data-blo-comment-id]')
+        const id = mark && host!.contains(mark) ? mark.dataset.bloCommentId : undefined
+        if (id) {
+          event.preventDefault()
+          event.stopPropagation()
+          clearHideTimer(win)
+          setHoverId(null)
+          editor.wysimark.onCommentMarkClick?.(id)
+          return
+        }
+      }
       clearHideTimer(win)
       setHoverId(null)
     }
@@ -263,6 +292,7 @@ function CommentMarkBadgeInner({ readOnly }: { readOnly: boolean }) {
         ref={badgeRef}
         type="button"
         className="blo-comment-float-badge"
+        data-blo-comment-kind={shownKind}
         style={{ left: `${position.left}px`, top: `${position.top}px` }}
         aria-label={ui('查看评论')}
         data-tooltip-position="top"

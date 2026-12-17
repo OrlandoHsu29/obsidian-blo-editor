@@ -219,7 +219,7 @@ export default class BloEditorPlugin extends Plugin {
     });
     this.addCommand({
       id: 'copy-unresolved-comments',
-      name: ui('复制未归档评论给 AI'),
+      name: ui('复制疑问给 AI'),
       checkCallback: checking => {
         const view = this.resolveCommentsHost(null);
         if (!view?.editor || !view.currentFile) return false;

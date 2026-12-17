@@ -1,16 +1,9 @@
 import { getLineEnding } from '../wysimark/convert/line-endings'
 import { validBlockId } from '../blocks/block-reference'
-import type { CommentReply, NoteComment } from './types'
+import type { CommentKind, NoteComment } from './types'
 
 const COMMENT_HEADER = '<!-- blo-comments:v1'
 const COMMENT_FOOTER = '-->'
-
-function sanitizeReply(raw: unknown): CommentReply | null {
-  if (!raw || typeof raw !== 'object') return null
-  const r = raw as Record<string, unknown>
-  if (typeof r.id !== 'string' || !r.id.trim() || typeof r.body !== 'string') return null
-  return { id: r.id, body: r.body }
-}
 
 function sanitizeComment(raw: unknown): NoteComment | null {
   if (!raw || typeof raw !== 'object') return null
@@ -18,11 +11,18 @@ function sanitizeComment(raw: unknown): NoteComment | null {
   if (typeof c.id !== 'string' || !c.id.trim()) return null
   if (typeof c.quote !== 'string' || !c.quote) return null
   if (typeof c.body !== 'string') return null
+  const kind: CommentKind = c.kind === 'note'
+    ? 'note'
+    : c.kind === 'question'
+      ? 'question'
+      : c.resolved === true
+        ? 'note'
+        : 'question'
   const item: NoteComment = {
     id: c.id,
     quote: c.quote,
     body: c.body,
-    resolved: c.resolved === true,
+    kind,
   }
   if (validBlockId(c.block)) item.block = c.block
   if (Array.isArray(c.cell) && c.cell.length === 2 &&
@@ -33,10 +33,6 @@ function sanitizeComment(raw: unknown): NoteComment | null {
   if (typeof c.line === 'number' && Number.isInteger(c.line) && c.line >= 1) item.line = c.line
   if (typeof c.pre === 'string' && c.pre) item.pre = c.pre
   if (typeof c.suf === 'string' && c.suf) item.suf = c.suf
-  if (Array.isArray(c.replies)) {
-    const replies = c.replies.map(sanitizeReply).filter((r): r is CommentReply => r !== null)
-    if (replies.length) item.replies = replies
-  }
   if (validBlockId(c.qaBlock)) item.qaBlock = c.qaBlock
   return item
 }
@@ -201,8 +197,7 @@ function serializeCommentPayload(comments: readonly NoteComment[]): string {
     if (c.pre) out.pre = c.pre
     if (c.suf) out.suf = c.suf
     out.body = c.body
-    out.resolved = !!c.resolved
-    if (c.replies?.length) out.replies = c.replies.map(r => ({ id: r.id, body: r.body }))
+    out.kind = c.kind
     if (c.qaBlock) out.qaBlock = c.qaBlock
     return out
   })

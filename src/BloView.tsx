@@ -55,6 +55,7 @@ import { appendCommentsToMarkdown, extractCommentsFromMarkdown } from './comment
 import { captureCommentDraft, resolveCommentInEditor } from './comments/anchor';
 import { getEditorComments, notifyCommentDocumentChanged, setActiveCommentId, setCommentDraft, setEditorComments, setEditorCommentsPersistHandler } from './comments/store';
 import { buildCommentsAiPrompt } from './comments/ai-export';
+import { findOrganizedQaBlock } from './comments/qa-builder';
 import type { CommentExportMode, NoteComment } from './comments/types';
 
 export const VIEW_TYPE_BLO = 'blo-view';
@@ -789,33 +790,52 @@ export class BloView extends FileView {
     else scrollToTarget();
   }
 
-  navigateToQaBlock(blockId: string) {
-    if (!this.editor) return;
+  navigateToQaBlock(blockId: string, focusChild = false) {
+    const editor = this.editor;
+    if (!editor) return;
     void this.app.workspace.revealLeaf(this.leaf);
-    this.navigateToBlock(blockId);
     const win = this.contentEl.ownerDocument.defaultView;
     const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
       ? CSS.escape(blockId)
       : blockId.replace(/["\\]/g, '\\$&');
-    const flash = () => {
+    const focusAndFlash = () => {
+      if (this.editor !== editor) return;
+      const idx = editor.children.findIndex(n => SlateElement.isElement(n) && n.__blockId === blockId);
+      if (idx < 0) {
+        this.navigateToBlock(blockId);
+        return;
+      }
+      const qaNode = editor.children[idx] as import('slate').Element;
+      this.revealNavigationTarget(qaNode, [idx]);
+      if (focusChild && !this.readOnly && idx + 1 < editor.children.length) {
+        const childPath = [idx + 1];
+        if (Editor.hasPath(editor, childPath)) {
+          try {
+            Transforms.select(editor, Editor.start(editor, childPath));
+            ReactEditor.focus(editor);
+          } catch { /* ignore transient path mismatch */ }
+        }
+      }
       const el = this.contentEl.querySelector<HTMLElement>(`[data-block-id="${escaped}"]`);
       if (el) this.flashSearchBlock(el);
     };
-    if (win) win.requestAnimationFrame(() => win.requestAnimationFrame(flash));
-    else flash();
+    if (win) win.requestAnimationFrame(() => win.requestAnimationFrame(focusAndFlash));
+    else focusAndFlash();
   }
 
   copyCommentsForAi(mode: CommentExportMode = 'minimal', target?: string | readonly string[]) {
     if (!this.editor || !this.currentFile) return;
-    const all = getEditorComments(this.editor);
+    const editor = this.editor;
+    const all = getEditorComments(editor);
     const idSet = Array.isArray(target) ? new Set(target) : null;
+    const isPendingQuestion = (c: NoteComment) => c.kind === 'question' && !findOrganizedQaBlock(editor, c);
     const subset = typeof target === 'string'
-      ? all.filter(c => c.id === target)
+      ? all.filter(c => c.id === target && isPendingQuestion(c))
       : idSet
-        ? all.filter(c => !c.resolved && idSet.has(c.id))
-        : all.filter(c => !c.resolved);
+        ? all.filter(c => isPendingQuestion(c) && idSet.has(c.id))
+        : all.filter(isPendingQuestion);
     if (!subset.length) {
-      new Notice(ui('当前笔记没有未归档的评论'));
+      new Notice(ui('当前笔记没有待解答的疑问'));
       return;
     }
     const adapter = this.app.vault.adapter;
@@ -828,7 +848,7 @@ export class BloView extends FileView {
       htmlToMarkdown,
     });
     if (!prompt) {
-      new Notice(ui('当前笔记没有未归档的评论'));
+      new Notice(ui('当前笔记没有待解答的疑问'));
       return;
     }
     try {
@@ -838,10 +858,10 @@ export class BloView extends FileView {
       void this.contentEl.ownerDocument.defaultView?.navigator.clipboard?.writeText(prompt);
     }
     new Notice(typeof target === 'string'
-      ? ui('已复制该条评论给 AI')
+      ? ui('已复制该条疑问给 AI')
       : idSet
-        ? ui('已复制本页 {count} 条未归档评论给 AI', { count: subset.length })
-        : ui('已复制 {count} 条未归档评论给 AI', { count: subset.length }));
+        ? ui('已复制本页 {count} 条疑问给 AI', { count: subset.length })
+        : ui('已复制 {count} 条疑问给 AI', { count: subset.length }));
   }
 
   private composeFileContent(body: string, comments: readonly NoteComment[]): string {

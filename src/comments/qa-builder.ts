@@ -5,6 +5,7 @@ import { blockDepth, groupEnd, isEditorSpacer, isListBlock } from '../blocks/mod
 import { parse } from '../wysimark/convert'
 import { wikiLinkHref } from '../wysimark/convert/obsidian-links'
 import type { Element as BloElement } from '../wysimark/convert/types'
+import { ui } from '../wysimark/utils/translations'
 import { resolveCommentInEditor } from './anchor'
 import { getResolvedComments, setCommentQaBlocks } from './store'
 import type { NoteComment } from './types'
@@ -264,31 +265,47 @@ export type BuildCommentQaOptions = {
   blockId?: string
   noteBasename?: string
   qaBlockId?: string
+  /**
+   * Fallback child paragraph when a question has no replies yet:
+   * - `'empty'`: insert a depth-1 empty paragraph ready for live editing in the main editor.
+   * - non-empty string: insert a depth-1 placeholder text paragraph (used for note export).
+   */
+  emptyAnswer?: 'empty' | string
 }
 
 /**
  * Build a single comment's Q&A entry:
- * - The comment body becomes a depth-0 ordered-list H5 subtitle (`a.`, `b.`, `c.`...)
- *   so it stays out of the outline while remaining foldable and naturally ordered.
- * - When a source block ID is available, an icon-only wiki-link (`[[note#^id| ]]`)
- *   is appended to the end of the question heading to jump back to the original passage.
+ * - For `question`: the question body becomes a depth-0 ordered-list H5 subtitle (`a.`, `b.`...)
+ *   followed by an icon-only source block link, and replies (or an empty/placeholder paragraph) sit at depth 1.
+ * - For `note`: the H5 subtitle becomes `关于“<quote>”` (`About "<quote>"`) + source block link,
+ *   and the note's own Markdown body becomes the indented child content at depth 1.
  */
 export function buildCommentQaNodes(
-  comment: Pick<NoteComment, 'body' | 'quote' | 'block'>,
+  comment: Pick<NoteComment, 'body' | 'quote' | 'block'> & Partial<Pick<NoteComment, 'kind'>>,
   replyTexts: readonly string[],
   options: BuildCommentQaOptions = {},
 ): BloElement[] {
+  const isNote = comment.kind === 'note'
   const bodyTrimmed = comment.body.trim()
-  const parsedBody = bodyTrimmed
-    ? (parse(bodyTrimmed).filter(node => !isEditorSpacer(node)) as BloElement[])
-    : []
-
-  const first = parsedBody[0]
   let questionChildren: Descendant[]
-  if (first && (first.type === 'paragraph' || first.type === 'heading' || isListBlock(first))) {
-    questionChildren = stripBlockIds(first).children
+  let extraBodyNodes: BloElement[] = []
+
+  if (isNote) {
+    const cleanQuote = comment.quote.replace(/\s+/g, ' ').trim()
+    questionChildren = [{ text: ui('关于“{quote}”', { quote: cleanQuote || '...' }) }]
   } else {
-    questionChildren = [{ text: bodyTrimmed || '...' }]
+    const parsedBody = bodyTrimmed
+      ? (parse(bodyTrimmed).filter(node => !isEditorSpacer(node)) as BloElement[])
+      : []
+    const first = parsedBody[0]
+    if (first && (first.type === 'paragraph' || first.type === 'heading' || isListBlock(first))) {
+      questionChildren = stripBlockIds(first).children
+    } else {
+      questionChildren = [{ text: bodyTrimmed || '...' }]
+    }
+    if (parsedBody.length > 1) {
+      extraBodyNodes = parsedBody.slice(1)
+    }
   }
 
   const sourceLink = buildSourceLinkAnchor(options.blockId ?? comment.block, options.noteBasename)
@@ -324,27 +341,69 @@ export function buildCommentQaNodes(
 
   const nodes: BloElement[] = [questionNode]
 
-  if (parsedBody.length > 1) {
-    for (const extra of parsedBody.slice(1)) {
-      if (extra.type === 'horizontal-rule') continue
-      nodes.push(withDepth(extra, 1 + blockDepth(extra)))
+  if (isNote) {
+    const childSources = [
+      ...(bodyTrimmed ? [bodyTrimmed] : []),
+      ...replyTexts,
+    ]
+    const childGroups = childSources
+      .map(text => convertReplyMarkdownToQaChildren(text, 1))
+      .filter(group => group.length > 0)
+
+    childGroups.forEach((group, idx) => {
+      if (idx > 0) {
+        nodes.push({
+          type: 'horizontal-rule',
+          __blockDepth: 1,
+          children: [{ text: '' }],
+        } as BloElement)
+      }
+      nodes.push(...group)
+    })
+
+    if (!childGroups.length && options.emptyAnswer === 'empty') {
+      nodes.push({
+        type: 'paragraph',
+        __blockDepth: 1,
+        children: [{ text: '' }],
+      } as BloElement)
     }
+    return nodes
+  }
+
+  for (const extra of extraBodyNodes) {
+    if (extra.type === 'horizontal-rule') continue
+    nodes.push(withDepth(extra, 1 + blockDepth(extra)))
   }
 
   const replyGroups = replyTexts
     .map(text => convertReplyMarkdownToQaChildren(text, 1))
     .filter(group => group.length > 0)
 
-  replyGroups.forEach((group, idx) => {
-    if (idx > 0) {
-      nodes.push({
-        type: 'horizontal-rule',
-        __blockDepth: 1,
-        children: [{ text: '' }],
-      } as BloElement)
-    }
-    nodes.push(...group)
-  })
+  if (replyGroups.length > 0) {
+    replyGroups.forEach((group, idx) => {
+      if (idx > 0) {
+        nodes.push({
+          type: 'horizontal-rule',
+          __blockDepth: 1,
+          children: [{ text: '' }],
+        } as BloElement)
+      }
+      nodes.push(...group)
+    })
+  } else if (options.emptyAnswer === 'empty') {
+    nodes.push({
+      type: 'paragraph',
+      __blockDepth: 1,
+      children: [{ text: '' }],
+    } as BloElement)
+  } else if (typeof options.emptyAnswer === 'string' && options.emptyAnswer.trim()) {
+    nodes.push({
+      type: 'paragraph',
+      __blockDepth: 1,
+      children: [{ text: options.emptyAnswer.trim() }],
+    } as BloElement)
+  }
 
   return nodes
 }
@@ -445,6 +504,10 @@ export function findSectionQaInsertTarget(nodes: readonly Descendant[], blockInd
 export type QaOrganizeResult = {
   added: number
   skipped: number
+  /** First newly created Q&A block ID for immediate jump/focus in the editor. */
+  firstQaBlockId?: string
+  /** True when the first inserted Q&A item has an empty child paragraph ready for immediate editing. */
+  focusChildParagraph?: boolean
 }
 
 function orderFreshComments(editor: Editor, comments: readonly NoteComment[]): NoteComment[] {
@@ -499,7 +562,6 @@ export function insertCommentsIntoQa(
       comment: NoteComment
       blockId?: string
       qaBlockId: string
-      replyTexts: string[]
       target: SectionQaTarget
     }
 
@@ -516,9 +578,8 @@ export function insertCommentsIntoQa(
       }
       if (blockId) usedIds.add(blockId)
       const qaBlockId = allocateQaBlockId(comment.id, usedIds)
-      const replyTexts = (comment.replies ?? []).map(r => r.body).filter(t => t.trim().length > 0)
       const target = findSectionQaInsertTarget(editor.children, anchorIndex)
-      prepared.push({ comment, blockId, qaBlockId, replyTexts, target })
+      prepared.push({ comment, blockId, qaBlockId, target })
     }
 
     type Group = { target: SectionQaTarget; items: PreparedItem[] }
@@ -542,14 +603,19 @@ export function insertCommentsIntoQa(
         const nodesToInsert: BloElement[] = []
         if (target.existingQaIndex < 0) nodesToInsert.push(makeQaHeading(target.qaLevel))
         for (const item of items) {
-          const entryNodes = buildCommentQaNodes(item.comment, item.replyTexts, {
+          const entryNodes = buildCommentQaNodes(item.comment, [], {
             blockId: item.blockId,
             noteBasename,
             qaBlockId: item.qaBlockId,
+            emptyAnswer: 'empty',
           })
           if (!entryNodes.length) continue
           nodesToInsert.push(...entryNodes)
           createdQaBlocks.set(item.comment.id, item.qaBlockId)
+          if (!result.firstQaBlockId) {
+            result.firstQaBlockId = item.qaBlockId
+            result.focusChildParagraph = item.comment.kind !== 'note'
+          }
           result.added++
         }
         if (nodesToInsert.length > (target.existingQaIndex < 0 ? 1 : 0)) {
@@ -625,8 +691,11 @@ export function mergeCommentsIntoDocument(
       const res = resolvedMap.resolved.get(comment.id)
       const anchorNode = res ? baseNodes[res.blockIndex] : undefined
       const blockId = (anchorNode && Element.isElement(anchorNode) ? anchorNode.__blockId : undefined) ?? comment.block
-      const replyTexts = (comment.replies ?? []).map(r => r.body).filter(b => b.trim().length > 0)
-      qaNodes.push(...buildCommentQaNodes(comment, replyTexts, { blockId, noteBasename }))
+      qaNodes.push(...buildCommentQaNodes(comment, [], {
+        blockId,
+        noteBasename,
+        emptyAnswer: ui('暂未对该问题进行解答'),
+      }))
     }
     baseNodes.splice(target.insertAt, 0, ...qaNodes)
   }

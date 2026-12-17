@@ -3,11 +3,10 @@ import type { Editor, Node } from 'slate'
 import { customAlphabet } from 'nanoid'
 import { buildResolvedCommentMap } from './anchor'
 import type { ResolvedCommentMap } from './anchor'
-import type { CommentDraft, NoteComment } from './types'
+import type { CommentDraft, CommentKind, NoteComment } from './types'
 
 const randomId = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', 8)
 export const nextCommentId = () => `c-${randomId()}`
-export const nextReplyId = () => `r-${randomId()}`
 
 export type CommentState = {
   comments: NoteComment[]
@@ -127,7 +126,12 @@ export function setCommentDraft(editor: Editor, draft: CommentDraft | null): voi
   for (const listener of entry.listeners) listener()
 }
 
-export function addEditorComment(editor: Editor, draft: CommentDraft, body: string): NoteComment {
+export function addEditorComment(
+  editor: Editor,
+  draft: CommentDraft,
+  body: string,
+  kind: CommentKind = 'question',
+): NoteComment {
   const entry = getEntry(editor)
   const item: NoteComment = {
     id: nextCommentId(),
@@ -137,7 +141,7 @@ export function addEditorComment(editor: Editor, draft: CommentDraft, body: stri
     ...(draft.pre ? { pre: draft.pre } : {}),
     ...(draft.suf ? { suf: draft.suf } : {}),
     body: body.trim(),
-    resolved: false,
+    kind,
   }
   entry.state = {
     ...entry.state,
@@ -152,19 +156,21 @@ export function addEditorComment(editor: Editor, draft: CommentDraft, body: stri
 export function updateEditorComment(
   editor: Editor,
   id: string,
-  patch: Partial<Pick<NoteComment, 'body' | 'resolved' | 'replies' | 'qaBlock'>>,
+  patch: Partial<Pick<NoteComment, 'body' | 'kind' | 'qaBlock'>>,
 ): void {
   const entry = getEntry(editor)
   let changed = false
+  let kindChanged = false
   const next = entry.state.comments.map(c => {
     if (c.id !== id) return c
     changed = true
+    if (patch.kind !== undefined && patch.kind !== c.kind) kindChanged = true
     return { ...c, ...patch }
   })
   if (!changed) return
   entry.state = { ...entry.state, comments: next }
   recordQaPresence(editor, next)
-  emit(entry, true, false)
+  emit(entry, true, kindChanged)
 }
 
 /**
@@ -205,7 +211,7 @@ export function setCommentQaBlocks(editor: Editor, mapping: ReadonlyMap<string, 
   if (!touched) return
   if (changed) entry.state = { ...entry.state, comments: next }
   recordQaPresence(editor, changed ? next : entry.state.comments)
-  emit(entry, true)
+  emit(entry, true, false)
 }
 
 /** Notify sidebar subscribers when the note body changes (e.g., undo/delete of an organized Q&A block) without triggering a save. */
@@ -231,34 +237,6 @@ export function deleteEditorComment(editor: Editor, id: string): void {
   emit(entry, true, true)
 }
 
-export function addCommentReply(editor: Editor, commentId: string, body: string): void {
-  const trimmed = body.trim()
-  if (!trimmed) return
-  const entry = getEntry(editor)
-  const target = entry.state.comments.find(c => c.id === commentId)
-  if (!target) return
-  const replies = [...(target.replies ?? []), { id: nextReplyId(), body: trimmed }]
-  updateEditorComment(editor, commentId, { replies })
-}
-
-export function updateCommentReply(editor: Editor, commentId: string, replyId: string, body: string): void {
-  const trimmed = body.trim()
-  if (!trimmed) return
-  const entry = getEntry(editor)
-  const target = entry.state.comments.find(c => c.id === commentId)
-  if (!target?.replies) return
-  const replies = target.replies.map(r => r.id === replyId ? { ...r, body: trimmed } : r)
-  updateEditorComment(editor, commentId, { replies })
-}
-
-export function deleteCommentReply(editor: Editor, commentId: string, replyId: string): void {
-  const entry = getEntry(editor)
-  const target = entry.state.comments.find(c => c.id === commentId)
-  if (!target?.replies) return
-  const replies = target.replies.filter(r => r.id !== replyId)
-  updateEditorComment(editor, commentId, { replies: replies.length ? replies : undefined })
-}
-
 /** Memoized per `(editor.children, comments, activeId)` for O(1) Slate decorate lookups. */
 export function getResolvedComments(editor: Editor): ResolvedCommentMap {
   const entry = getEntry(editor)
@@ -272,7 +250,10 @@ export function getResolvedComments(editor: Editor): ResolvedCommentMap {
   return map
 }
 
-export function getMathCommentDecoration(editor: Editor, node: Node): { commentId: string; active: boolean } | undefined {
+export function getMathCommentDecoration(
+  editor: Editor,
+  node: Node,
+): { commentId: string; active: boolean; kind: CommentKind } | undefined {
   const entry = stores.get(editor)
   if (!entry || !entry.state.comments.length) return undefined
   return getResolvedComments(editor).byMath.get(node)

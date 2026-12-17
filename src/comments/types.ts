@@ -1,7 +1,4 @@
-export type CommentReply = {
-  id: string
-  body: string
-}
+export type CommentKind = 'question' | 'note'
 
 export type NoteComment = {
   id: string
@@ -17,12 +14,10 @@ export type NoteComment = {
   pre?: string
   /** Up to 12 chars immediately following the quote inside the container for disambiguation. */
   suf?: string
-  /** User's question or comment body. */
+  /** User's question or annotation body. */
   body: string
-  /** Whether the comment has been resolved; resolved comments hide body underlines by default. */
-  resolved: boolean
-  /** Saved replies (e.g., AI answers pasted by the user). */
-  replies?: CommentReply[]
+  /** `question` (疑问, eligible for AI batch quotes) or `note` (注释, margin explanation). */
+  kind: CommentKind
   /** Root block ID (`^blo-qa-...`) when this comment has been organized into the note's Q&A section. */
   qaBlock?: string
 }

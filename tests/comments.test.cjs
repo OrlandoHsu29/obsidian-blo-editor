@@ -82,8 +82,7 @@ test('comment footer round-trips UTF-8 JSON, escapes --, ignores code fences, an
       quote: '关键概念',
       pre: '包含',
       body: '为什么这里需要 -- 注释保护？',
-      resolved: false,
-      replies: [{ id: 'r-1', body: '已解答 -- 验证通过' }],
+      kind: 'question',
     },
   ];
   const saved = appendCommentsToMarkdown(body, comments);
@@ -95,8 +94,14 @@ test('comment footer round-trips UTF-8 JSON, escapes --, ignores code fences, an
   assert.equal(parsed.body, body);
   assert.equal(parsed.comments.length, 1);
   assert.equal(parsed.comments[0].line, 3);
+  assert.equal(parsed.comments[0].kind, 'question');
   assert.equal(parsed.comments[0].body, '为什么这里需要 -- 注释保护？');
-  assert.equal(parsed.comments[0].replies[0].body, '已解答 -- 验证通过');
+  // Legacy `resolved` payloads migrate transparently into `question` / `note` and drop hidden legacy `replies`.
+  const legacyMd = `${body}\n<!-- blo-comments:v1\n{"v":1,"items":[{"id":"c-old-q","quote":"关键概念","body":"旧疑问","resolved":false,"replies":[{"id":"r-1","body":"残留旧回复"}]},{"id":"c-old-n","quote":"关键概念","body":"旧归档","resolved":true}]}\n-->\n`;
+  const legacyParsed = extractCommentsFromMarkdown(legacyMd);
+  assert.equal(legacyParsed.comments[0].kind, 'question');
+  assert.equal(legacyParsed.comments[0].replies, undefined);
+  assert.equal(legacyParsed.comments[1].kind, 'note');
   // parse() strips trailing blo-comments:v1 so it never renders as an html-block.
   const nodes = parse(saved);
   assert.equal(nodes.some(n => n.type === 'html-block'), false);
@@ -191,17 +196,18 @@ test('disambiguates repeated quotes with pre/suf and supports inline code + inli
   assert.equal(r3.range.anchor.path[1], 1);
   assert.equal(r3.range.anchor.path[2], 1);
 
-  // Resolved comments continue rendering their body underline/highlight even when not active.
-  updateEditorComment(editor, c1.id, { resolved: true });
-  const afterResolve = buildResolvedCommentMap(editor, [{ ...c1, resolved: true }, c2, c3], null);
-  assert.equal(afterResolve.byMath.size, 1);
-  assert.equal(afterResolve.byBlock.get(editor.children[0]).length, 2);
-  const activeResolved = buildResolvedCommentMap(editor, [{ ...c1, resolved: true }, c2, c3], c1.id);
-  assert.equal(activeResolved.byMath.size, 1);
-  assert.equal(activeResolved.byMath.get(editor.children[0].children[3]).active, true);
+  // Note comments continue rendering their body underline/highlight with kind='note'.
+  updateEditorComment(editor, c1.id, { kind: 'note' });
+  const afterKindSwitch = buildResolvedCommentMap(editor, [{ ...c1, kind: 'note' }, c2, c3], null);
+  assert.equal(afterKindSwitch.byMath.size, 1);
+  assert.equal(afterKindSwitch.byMath.get(editor.children[0].children[3]).kind, 'note');
+  assert.equal(afterKindSwitch.byBlock.get(editor.children[0]).length, 2);
+  const activeNote = buildResolvedCommentMap(editor, [{ ...c1, kind: 'note' }, c2, c3], c1.id);
+  assert.equal(activeNote.byMath.size, 1);
+  assert.equal(activeNote.byMath.get(editor.children[0].children[3]).active, true);
 });
 
-test('AI batch export filters out resolved items, slices table context, and supports standard/minimal modes', () => {
+test('AI batch export includes only question items, slices table context, and supports standard/minimal modes', () => {
   const editor = makeEditor([
     { type: 'heading', level: 2, children: [{ text: '模块四：核心稳压' }] },
     { type: 'paragraph', __blockId: 'blo-p1', children: [{ text: 'AMS1117 压差高达 1.1V 导致掉压。' }] },
@@ -237,10 +243,19 @@ test('AI batch export filters out resolved items, slices table context, and supp
   ]);
 
   const comments = [
-    { id: 'c-done', block: 'blo-p1', quote: '压差高达 1.1V', body: '已搞懂', resolved: true },
-    { id: 'c-open-1', block: 'blo-p1', quote: '导致掉压', body: '满电也会掉压吗？', resolved: false },
-    { id: 'c-open-2', block: 'blo-t1', cell: [2, 1], quote: '四开关升降压', body: '效率大概多少？', resolved: false },
+    { id: 'c-done', block: 'blo-p1', quote: '压差高达 1.1V', body: '这是一条注释说明', kind: 'note' },
+    { id: 'c-open-1', block: 'blo-p1', quote: '导致掉压', body: '满电也会掉压吗？', kind: 'question' },
+    { id: 'c-open-2', block: 'blo-t1', cell: [2, 1], quote: '四开关升降压', body: '效率大概多少？', kind: 'question' },
+    { id: 'c-org-q', block: 'blo-p1', quote: 'AMS1117', body: '已整理进 Q&A 的问题', kind: 'question', qaBlock: 'blo-qa-existing' },
   ];
+  editor.children.push({
+    type: 'ordered-list-item',
+    depth: 0,
+    __blockDepth: 0,
+    __blockId: 'blo-qa-existing',
+    blockChildren: true,
+    children: [{ type: 'heading', level: 5, children: [{ text: '已整理进 Q&A 的问题' }] }],
+  });
   setEditorComments(editor, comments);
 
   const standard = buildCommentsAiPrompt({
@@ -253,7 +268,9 @@ test('AI batch export filters out resolved items, slices table context, and supp
   assert.ok(standard.includes('### 模块四：核心稳压'));
   assert.ok(standard.includes('#### #1'));
   assert.ok(standard.includes('#### #2'));
-  assert.ok(!standard.includes('已搞懂'), 'resolved comments must be excluded');
+  assert.ok(!standard.includes('#### #3'));
+  assert.ok(!standard.includes('这是一条注释说明'), 'note comments must be excluded from AI prompt');
+  assert.ok(!standard.includes('已整理进 Q&A 的问题'), 'questions already organized into Q&A must be excluded from AI prompt');
   assert.ok(standard.includes('TPS63802'));
   assert.ok(!standard.includes('无关行芯片'), 'unrelated table rows must be omitted to save tokens');
 
@@ -285,21 +302,30 @@ test('organizing comments into Q&A places Q&A at the parent heading end (e.g. H3
     block: 'blo-p1',
     quote: '第一段有疑问',
     body: '为什么需要这样设计？',
-    resolved: true,
-    replies: [{ id: 'r-1', body: '因为要兼顾功耗与成本。\n\n---\n\n- 功耗更低\n- 成本可控' }],
+    kind: 'question',
   };
   const c2 = {
     id: 'c-2',
     block: 'blo-p2',
     quote: '第二段也有疑问',
     body: '第二个疑问是什么？',
-    resolved: true,
-    replies: [{ id: 'r-2', body: '1. 先看参数\n2. 再看封装' }],
+    kind: 'question',
   };
-  setEditorComments(editor, [c1, c2]);
+  const cNote = {
+    id: 'c-note',
+    block: 'blo-p3',
+    quote: '模块三正文',
+    body: '这是模块三的补充注释说明。\n\n---\n\n- 要点一\n- 要点二',
+    kind: 'note',
+  };
+  setEditorComments(editor, [c1, c2, cNote]);
 
-  // Single organize of c1 (under H2 -> H3 决断 1) creates H3 Q&A at the end of H2 模块二 (above ---) and binds qaBlock.
-  assert.deepEqual(insertCommentIntoQa(editor, c1, '电源笔记'), { added: 1, skipped: 0 });
+  // Single organize of c1 (under H2 -> H3 决断 1) creates H3 Q&A at the end of H2 模块二 (above ---) with an empty child paragraph.
+  const r1 = insertCommentIntoQa(editor, c1, '电源笔记');
+  assert.equal(r1.added, 1);
+  assert.equal(r1.skipped, 0);
+  assert.ok(r1.firstQaBlockId);
+  assert.equal(r1.focusChildParagraph, true);
   const qaIdx = editor.children.findIndex(n => n.type === 'heading' && Node.string(n) === 'Q&A');
   const hrIdx = editor.children.findIndex(n => n.type === 'horizontal-rule');
   const mod3Idx = editor.children.findIndex(n => n.type === 'heading' && Node.string(n) === '模块三');
@@ -322,31 +348,49 @@ test('organizing comments into Q&A places Q&A at the parent heading end (e.g. H3
   assert.ok(decodeURIComponent(anchor.href).includes('电源笔记#^blo-p1| '));
   const storedC1 = getEditorComments(editor).find(c => c.id === 'c-1');
   assert.equal(storedC1.qaBlock, q1.__blockId);
+  assert.equal(storedC1.kind, 'question', 'organizing into Q&A must preserve original question kind');
   const qaInfo = findOrganizedQaBlock(editor, storedC1);
   assert.ok(qaInfo);
   assert.equal(qaInfo.blockId, q1.__blockId);
-  assert.ok(qaInfo.preview.includes('因为要兼顾功耗与成本'));
 
-  // Answer starts directly below the question heading without an intermediate quote block.
+  // Empty answer placeholder paragraph starts directly below the question heading without ghost content.
   assert.equal(editor.children[qaIdx + 2].type, 'paragraph');
   assert.equal(editor.children[qaIdx + 2].__blockDepth, 1);
+  assert.equal(Node.string(editor.children[qaIdx + 2]), '');
 
-  // Inner --- from reply 1 was stripped.
-  assert.equal(editor.children.filter(n => n.type === 'horizontal-rule').length, 1);
-
-  // Organizing c2 (from sibling H3 决断 2 under the same H2 模块二) appends into the SAME H3 Q&A.
-  assert.deepEqual(insertCommentIntoQa(editor, c2, '电源笔记'), { added: 1, skipped: 0 });
+  // Organizing c2 appends into the SAME H3 Q&A with a depth-1 empty answer paragraph ready to type.
+  const r2 = insertCommentIntoQa(editor, c2, '电源笔记');
+  assert.equal(r2.added, 1);
+  assert.equal(r2.skipped, 0);
+  assert.equal(r2.focusChildParagraph, true);
   assert.equal(editor.children.filter(n => n.type === 'heading' && Node.string(n) === 'Q&A').length, 1);
   const q2Idx = editor.children.findIndex(n => n.type === 'ordered-list-item' && Node.string(n).trim() === '第二个疑问是什么？');
   assert.ok(q2Idx > qaIdx + 1);
   assert.equal(editor.children[q2Idx].children[0].level, 5);
-  assert.equal(editor.children[q2Idx + 1].type, 'ordered-list-item');
-  assert.equal(editor.children[q2Idx + 1].depth, 1);
+  assert.equal(editor.children[q2Idx + 1].type, 'paragraph');
+  assert.equal(editor.children[q2Idx + 1].__blockDepth, 1);
+  assert.equal(Node.string(editor.children[q2Idx + 1]), '');
+
+  // Organizing a note comment uses `关于“<quote>”` as the H5 heading, places the note body as depth-1 children, and strips inner ---.
+  const rNote = insertCommentIntoQa(editor, cNote, '电源笔记');
+  assert.equal(rNote.added, 1);
+  assert.equal(rNote.focusChildParagraph, false);
+  const noteQIdx = editor.children.findIndex(n => n.type === 'ordered-list-item' && Node.string(n).trim() === '关于“模块三正文”');
+  assert.ok(noteQIdx > 0, 'note Q&A heading must be 关于“<quote>”');
+  assert.equal(editor.children[noteQIdx].children[0].level, 5);
+  assert.equal(editor.children[noteQIdx + 1].type, 'paragraph');
+  assert.equal(editor.children[noteQIdx + 1].__blockDepth, 1);
+  assert.equal(Node.string(editor.children[noteQIdx + 1]), '这是模块三的补充注释说明。');
+  assert.equal(editor.children[noteQIdx + 2].type, 'unordered-list-item');
+  assert.equal(editor.children[noteQIdx + 2].depth, 1);
+  assert.equal(editor.children.filter(n => n.type === 'horizontal-rule').length, 1);
 
   // Re-running on already-organized comments skips them cleanly (single source of truth in note; zero new undo entries).
   const undoCountBeforeSkip = editor.history.undos.length;
   const currentComments = getEditorComments(editor);
-  assert.deepEqual(insertCommentsIntoQa(editor, currentComments, '电源笔记'), { added: 0, skipped: 2 });
+  const skipRes = insertCommentsIntoQa(editor, currentComments, '电源笔记');
+  assert.equal(skipRes.added, 0);
+  assert.equal(skipRes.skipped, 3);
   assert.equal(editor.history.undos.length, undoCountBeforeSkip);
 
   // Export merge also skips already-organized comments so exported Markdown never duplicates Q&A.
@@ -363,17 +407,18 @@ test('organizing comments into Q&A places Q&A at the parent heading end (e.g. H3
     { type: 'heading', level: 2, children: [{ text: '模块三' }] },
     { type: 'paragraph', __blockId: 'blo-p3', children: [{ text: '模块三正文' }] },
   ]);
-  const c3 = { id: 'c-3', block: 'blo-p3', quote: '模块三正文', body: '模块三的问题', resolved: true, replies: [{ id: 'r-3', body: '模块三解答' }] };
+  const c3 = { id: 'c-3', block: 'blo-p3', quote: '模块三正文', body: '模块三的注释', kind: 'note' };
   setEditorComments(batchEditor, [c1, c2, c3]);
   const res = insertCommentsIntoQa(batchEditor, [c1, c2, c3], '电源笔记');
-  assert.deepEqual(res, { added: 3, skipped: 0 });
+  assert.equal(res.added, 3);
+  assert.equal(res.skipped, 0);
   assert.equal(batchEditor.history.undos.length, 1);
   const batchQaHeadings = batchEditor.children.filter(n => n.type === 'heading' && Node.string(n) === 'Q&A');
   assert.equal(batchQaHeadings.length, 2, 'one H3 Q&A for 模块二 (combining 决断 1 & 2) and one H3 Q&A for 模块三');
   assert.equal(batchQaHeadings[0].level, 3);
   assert.equal(batchQaHeadings[1].level, 3);
 
-  // Undoing batch organize removes Q&A from note; findOrganizedQaBlock immediately returns null so sidebar restores reply.
+  // Undoing batch organize removes Q&A from note; findOrganizedQaBlock immediately returns null so sidebar unlocks.
   batchEditor.undo();
   assert.equal(batchEditor.children.length, 8);
   const batchStoredC1 = getEditorComments(batchEditor).find(c => c.id === 'c-1');
@@ -434,25 +479,22 @@ test('mergeCommentsIntoDocument places Q&A sections at each parent heading end w
       id: 'c-a1',
       block: 'blo-a1',
       quote: '小节 A1',
-      body: '问题 A1',
-      resolved: true,
-      replies: [{ id: 'r-1', body: '### 要点\n回答 A1' }],
+      body: '### 要点\n注释说明 A1',
+      kind: 'note',
     },
     {
       id: 'c-a2',
       block: 'blo-a2',
       quote: '小节 A2',
       body: '问题 A2',
-      resolved: false,
-      replies: [{ id: 'r-2', body: '回答 A2' }],
+      kind: 'question',
     },
     {
       id: 'c-b2',
       block: 'blo-b2',
       quote: '细节',
       body: '问题 B2',
-      resolved: false,
-      replies: [{ id: 'r-3', body: '回答 B2' }],
+      kind: 'question',
     },
   ];
   setEditorComments(editor, comments);
@@ -466,11 +508,12 @@ test('mergeCommentsIntoDocument places Q&A sections at each parent heading end w
   const hrIdx = md.indexOf('\n---\n');
   const headingBIdx = md.indexOf('## 章节 B');
   assert.ok(qaAIdx > 0 && qaAIdx < hrIdx && hrIdx < headingBIdx, 'shared H3 Q&A for H2 章节 A must sit before --- and before H2 章节 B');
-  assert.ok(md.includes('a. 问题 A1'));
-  assert.ok(md.includes('b. 问题 A2'));
-  assert.ok(md.includes('电源笔记#^blo-a1') || md.includes('演示笔记#^blo-a1'));
+  assert.ok(md.includes('a. 关于“小节 A1”'), 'unorganized note exports with 关于“<quote>” heading');
   assert.ok(md.includes('**要点**'));
-  assert.ok(md.includes('回答 A1'));
+  assert.ok(md.includes('注释说明 A1'));
+  assert.ok(md.includes('b. 问题 A2'));
+  assert.ok(md.includes('暂未对该问题进行解答'), 'unanswered question exports with placeholder answer text');
+  assert.ok(md.includes('演示笔记#^blo-a1'));
   // H3 -> H4 comment creates H4 Q&A at the end of H3 章节 B 子项.
   assert.ok(md.includes('#### Q&A'));
   assert.ok(md.includes('a. 问题 B2'));
@@ -486,8 +529,7 @@ test('syncQaBlockPresence notifies immediately on Q&A block delete/undo/re-organ
     block: 'blo-src',
     quote: '源段落',
     body: '同步测试问题',
-    resolved: true,
-    replies: [{ id: 'r-1', body: '同步测试回答' }],
+    kind: 'question',
   };
   setEditorComments(editor, [comment]);
 
@@ -497,7 +539,8 @@ test('syncQaBlockPresence notifies immediately on Q&A block delete/undo/re-organ
   setEditorCommentsPersistHandler(editor, () => { persists++; });
 
   const res1 = insertCommentIntoQa(editor, getEditorComments(editor)[0], '测试笔记');
-  assert.deepEqual(res1, { added: 1, skipped: 0 });
+  assert.equal(res1.added, 1);
+  assert.equal(res1.skipped, 0);
   assert.ok(findOrganizedQaBlock(editor, getEditorComments(editor)[0]));
   const notifAfterInsert = notifications;
   const persistAfterInsert = persists;
@@ -516,7 +559,8 @@ test('syncQaBlockPresence notifies immediately on Q&A block delete/undo/re-organ
 
   // Re-organizing with the exact same qaBlock ID must still emit & persist.
   const res2 = insertCommentIntoQa(editor, getEditorComments(editor)[0], '测试笔记');
-  assert.deepEqual(res2, { added: 1, skipped: 0 });
+  assert.equal(res2.added, 1);
+  assert.equal(res2.skipped, 0);
   assert.ok(findOrganizedQaBlock(editor, getEditorComments(editor)[0]));
   assert.equal(notifications, notifAfterInsert + 2);
   assert.equal(persists, persistAfterInsert + 1);

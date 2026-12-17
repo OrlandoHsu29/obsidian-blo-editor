@@ -30,13 +30,19 @@ export { useEditor }
 const EMPTY_DECORATIONS: BaseRange[] = []
 
 function renderLeaf({ children, attributes, leaf }: RenderLeafProps) {
-  const decorated = leaf as typeof leaf & { bloComment?: true; bloCommentActive?: true; bloCommentId?: string }
+  const decorated = leaf as typeof leaf & {
+    bloComment?: true
+    bloCommentActive?: true
+    bloCommentId?: string
+    bloCommentKind?: 'question' | 'note'
+  }
   if (decorated.bloComment) {
     return (
       <span
         {...attributes}
         className={decorated.bloCommentActive ? 'blo-comment-mark is-active' : 'blo-comment-mark'}
         data-blo-comment-id={decorated.bloCommentId}
+        data-blo-comment-kind={decorated.bloCommentKind ?? 'question'}
       >
         {children}
       </span>

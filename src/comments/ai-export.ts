@@ -3,6 +3,7 @@ import { aiQuoteMarkdown } from '../ai-quote-markdown'
 import { ui } from '../wysimark/utils/translations'
 import { headingBreadcrumbForBlock } from './anchor'
 import { resolveCommentLinesInMarkdown } from './codec'
+import { findOrganizedQaBlock } from './qa-builder'
 import { getResolvedComments } from './store'
 import type { CommentExportMode, NoteComment } from './types'
 
@@ -66,9 +67,10 @@ export function buildCommentsAiPrompt({
   markdown?: string
 }): string | null {
   const resolvedMap = getResolvedComments(editor)
-  const unresolvedSet = new Set(comments.filter(c => !c.resolved).map(c => c.id))
-  const ordered = resolvedMap.ordered.filter(c => unresolvedSet.has(c.id))
-  const targets = ordered.length ? ordered : comments.filter(c => !c.resolved)
+  const isPendingQuestion = (c: NoteComment) => c.kind === 'question' && !findOrganizedQaBlock(editor, c)
+  const questionSet = new Set(comments.filter(isPendingQuestion).map(c => c.id))
+  const ordered = resolvedMap.ordered.filter(c => questionSet.has(c.id))
+  const targets = ordered.length ? ordered : comments.filter(isPendingQuestion)
   if (!targets.length) return null
 
   const bodyMd = markdown ?? editor.getMarkdown()
@@ -76,8 +78,8 @@ export function buildCommentsAiPrompt({
 
   const lines: string[] = [
     mode === 'minimal'
-      ? ui('请逐条回答以下未归档的笔记疑问（按 #1、#2 编号对应回复）。不要通读整篇笔记，仅按给定本机路径与行号局部读取每条前后少量行作为上下文。')
-      : ui('请逐条回答以下未归档的笔记疑问（按 #1、#2 编号对应回复）。每条已附带精简上下文；仅当某条上下文不足以准确作答时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。'),
+      ? ui('请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。不要通读整篇笔记，仅按给定本机路径与行号局部读取每条前后少量行作为上下文。')
+      : ui('请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。每条已附带精简上下文；仅当某条上下文不足以准确作答时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。'),
     '',
     `- **${ui('本机笔记路径')}**：${codeSpan(notePath)}`,
   ]

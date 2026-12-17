@@ -2,7 +2,7 @@ import { Editor, Element, Node, Path, Point, Range, Text } from 'slate'
 import type { BaseRange, Descendant } from 'slate'
 import { canReferenceBlock, ensureBlockId } from '../blocks/block-reference'
 import { isEditorSpacer, isListBlock } from '../blocks/model'
-import type { CommentDraft, NoteComment } from './types'
+import type { CommentDraft, CommentKind, NoteComment } from './types'
 
 const CONTEXT_CHARS = 12
 
@@ -301,6 +301,7 @@ export type CommentDecorationRange = BaseRange & {
   bloComment?: true
   bloCommentActive?: true
   bloCommentId?: string
+  bloCommentKind?: CommentKind
 }
 
 export type ResolvedCommentMap = {
@@ -308,8 +309,8 @@ export type ResolvedCommentMap = {
   ordered: NoteComment[]
   /** Per-root-block decoration ranges (for O(1) Slate `decorate` lookup). */
   byBlock: Map<Node, CommentDecorationRange[]>
-  /** Set of covered inline-math element Nodes -> { active, commentId }. */
-  byMath: Map<Node, { commentId: string; active: boolean }>
+  /** Set of covered inline-math element Nodes -> { active, commentId, kind }. */
+  byMath: Map<Node, { commentId: string; active: boolean; kind: CommentKind }>
 }
 
 /**
@@ -323,7 +324,7 @@ export function buildResolvedCommentMap(
 ): ResolvedCommentMap {
   const resolved = new Map<string, ResolvedComment>()
   const byBlock = new Map<Node, CommentDecorationRange[]>()
-  const byMath = new Map<Node, { commentId: string; active: boolean }>()
+  const byMath = new Map<Node, { commentId: string; active: boolean; kind: CommentKind }>()
 
   if (!comments.length) {
     return { resolved, ordered: [], byBlock, byMath }
@@ -349,14 +350,15 @@ export function buildResolvedCommentMap(
       bloComment: true,
       ...(isActive ? { bloCommentActive: true } : {}),
       bloCommentId: comment.id,
+      bloCommentKind: comment.kind,
     })
 
     for (const mathPath of res.mathPaths) {
       if (Node.has(editor, mathPath)) {
         const mathNode = Node.get(editor, mathPath)
         const existing = byMath.get(mathNode)
-        if (!existing || isActive) {
-          byMath.set(mathNode, { commentId: comment.id, active: isActive })
+        if (!existing || isActive || (existing.kind === 'note' && comment.kind === 'question' && !existing.active)) {
+          byMath.set(mathNode, { commentId: comment.id, active: isActive, kind: comment.kind })
         }
       }
     }

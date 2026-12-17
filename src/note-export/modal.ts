@@ -1,6 +1,6 @@
 import { ButtonComponent, Modal, Notice, Setting, TFile, setIcon } from 'obsidian'
 import type { BloView } from '../BloView'
-import { mergeCommentsIntoDocument } from '../comments/qa-builder'
+import { findOrganizedQaBlock, mergeCommentsIntoDocument } from '../comments/qa-builder'
 import { getEditorComments } from '../comments/store'
 import { PdfExportModal } from '../pdf-export'
 import { ui } from '../wysimark/utils/translations'
@@ -23,10 +23,13 @@ export class NoteExportModal extends Modal {
     this.modalEl.addClass('blo-note-export-modal')
     this.titleEl.setText(ui('导出笔记'))
     const comments = this.view.editor ? getEditorComments(this.view.editor) : []
-    if (comments.length > 0) {
+    const unorganizedCount = this.view.editor
+      ? comments.filter(c => !findOrganizedQaBlock(this.view.editor!, c)).length
+      : 0
+    if (unorganizedCount > 0) {
       const option = new Setting(this.contentEl)
         .setName(ui('导出包含评论'))
-        .setDesc(ui('将 {count} 条评论以 Q&A 列表插入所属标题末尾（适用于 Markdown 与云文档富文本）', { count: comments.length }))
+        .setDesc(ui('将 {count} 条尚未整理的评论以 Q&A 列表插入所属标题末尾（适用于 Markdown 与云文档富文本）', { count: unorganizedCount }))
         .addToggle(toggle => toggle
           .setValue(this.includeComments)
           .onChange(value => { this.includeComments = value }))

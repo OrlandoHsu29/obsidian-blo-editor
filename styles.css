@@ -2254,6 +2254,27 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
   width: 100%;
   margin-top: -2px;
 }
+.blo-comments-pane button.blo-comment-qa-paste {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--background-modifier-hover) 72%, transparent);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.blo-comments-pane button.blo-comment-qa-paste:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
 .blo-comments-pane button.blo-comment-qa-trigger {
   height: 24px !important;
   min-height: 24px !important;

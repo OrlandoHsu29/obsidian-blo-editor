@@ -600,3 +600,41 @@ test('whole-block selection on a quote-link block lets deleteWholeBlockSelection
   assert.equal(deleteWholeBlockSelection(editor), true);
   assert.equal(editor.children.some(n => n.type === 'block-quote'), false);
 });
+
+test('insertCommentIntoQa with pasted reply converts multi-level headings and LaTeX delimiters into indented Q&A children', () => {
+  const editor = makeEditor([
+    { type: 'heading', level: 2, children: [{ text: '稳压电路' }] },
+    { type: 'paragraph', __blockId: 'blo-v1', children: [{ text: '需要计算分压比' }] },
+  ]);
+  const q = { id: 'c-paste', block: 'blo-v1', quote: '分压比', body: '公式怎么推导？', kind: 'question' };
+  setEditorComments(editor, [q]);
+
+  const pasted = [
+    '## 一、核心公式',
+    '输出电压满足 \\(V_{out} = V_{in} \\cdot \\frac{R_2}{R_1+R_2}\\)。',
+    '',
+    '---',
+    '',
+    '### 1.1 选型建议',
+    '- 电阻选 1% 精度',
+  ].join('\n');
+
+  const res = insertCommentIntoQa(editor, q, '电路笔记', { markdown: pasted, fromHtml: false });
+  assert.equal(res.added, 1);
+  assert.equal(res.focusChildParagraph, false);
+  const qaIdx = editor.children.findIndex(n => n.type === 'heading' && Node.string(n) === 'Q&A');
+  assert.ok(qaIdx > 1);
+  assert.equal(editor.children[qaIdx + 1].type, 'ordered-list-item');
+  assert.equal(editor.children[qaIdx + 1].children[0].level, 5);
+  assert.equal(editor.children[qaIdx + 2].type, 'unordered-list-item');
+  assert.equal(editor.children[qaIdx + 2].depth, 1);
+  assert.equal(Node.string(editor.children[qaIdx + 2]), '一、核心公式');
+  assert.equal(editor.children[qaIdx + 3].type, 'paragraph');
+  assert.equal(editor.children[qaIdx + 3].__blockDepth, 2);
+  assert.ok(editor.children[qaIdx + 3].children.some(n => n.type === 'math-inline'), 'LaTeX \\(...\\) should parse into inline math');
+  assert.equal(editor.children[qaIdx + 4].type, 'unordered-list-item');
+  assert.equal(editor.children[qaIdx + 4].depth, 2);
+  assert.equal(editor.children[qaIdx + 5].type, 'unordered-list-item');
+  assert.equal(editor.children[qaIdx + 5].depth, 3);
+  assert.equal(editor.children.some(n => n.type === 'horizontal-rule'), false, 'inner --- should be stripped');
+});

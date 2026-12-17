@@ -3,6 +3,7 @@ import { createRoot, Root } from 'react-dom/client'
 import { App, Component, ItemView, Keymap, MarkdownRenderer, Notice, WorkspaceLeaf } from 'obsidian'
 import type { Editor } from 'slate'
 import { ui } from '../wysimark/utils/translations'
+import { clipboardHtmlToMarkdown } from '../wysimark/paste-markdown-plugin/html-markdown'
 import type BloEditorPlugin from '../main'
 import type { BloView } from '../BloView'
 import { headingBreadcrumbForBlock } from './anchor'
@@ -33,6 +34,32 @@ export interface CommentsHostView {
   navigateToComment(commentId: string): void
   navigateToQaBlock(blockId: string, focusChild?: boolean): void
   copyCommentsForAi(mode: CommentExportMode, target?: string | readonly string[]): void
+}
+
+async function readClipboardReplyMarkdown(doc: Document): Promise<{ markdown: string; fromHtml: boolean } | null> {
+  let html = ''
+  let plain = ''
+  try {
+    const { clipboard } = require('electron')
+    html = typeof clipboard.readHTML === 'function' ? (clipboard.readHTML() ?? '') : ''
+    plain = typeof clipboard.readText === 'function' ? (clipboard.readText() ?? '') : ''
+  } catch {
+    try {
+      plain = (await doc.defaultView?.navigator.clipboard?.readText?.()) ?? ''
+    } catch {
+      plain = ''
+    }
+  }
+  if (html.trim()) {
+    try {
+      const converted = clipboardHtmlToMarkdown(html).trim()
+      if (converted) return { markdown: converted, fromHtml: true }
+    } catch {
+      // Fall back to plain clipboard text if HTML conversion fails.
+    }
+  }
+  const trimmedPlain = plain.trim()
+  return trimmedPlain ? { markdown: trimmedPlain, fromHtml: false } : null
 }
 
 function handleCommentTextareaKeyDown(
@@ -226,7 +253,7 @@ function CommentKindSwitch({
         aria-disabled={disabled || undefined}
         tabIndex={disabled ? -1 : undefined}
         aria-label={disabled && disabledTooltip ? disabledTooltip : ui('疑问（Tab 切换）')}
-        data-tooltip-position="top"
+        data-tooltip-position="bottom"
         className={`blo-comment-kind-option is-question${value === 'question' ? ' is-active' : ''}`}
         onClick={() => { if (!disabled) onChange('question') }}
       >
@@ -242,7 +269,7 @@ function CommentKindSwitch({
         aria-disabled={disabled || undefined}
         tabIndex={disabled ? -1 : undefined}
         aria-label={disabled && disabledTooltip ? disabledTooltip : ui('注释（Tab 切换）')}
-        data-tooltip-position="top"
+        data-tooltip-position="bottom"
         className={`blo-comment-kind-option is-note${value === 'note' ? ' is-active' : ''}`}
         onClick={() => { if (!disabled) onChange('note') }}
       >
@@ -450,6 +477,29 @@ function CommentsPanel({
     }
   }
 
+  const handlePasteReplyToQa = async (comment: NoteComment) => {
+    if (host.readOnly) {
+      new Notice(ui('请先切换到编辑模式再写入正文'))
+      return
+    }
+    const doc = listRef.current?.ownerDocument ?? document
+    const reply = await readClipboardReplyMarkdown(doc)
+    if (!reply) {
+      new Notice(ui('剪贴板暂无可粘贴的文本内容'))
+      return
+    }
+    if (editingId === comment.id) setEditingId(null)
+    const res = insertCommentIntoQa(editor, comment, host.currentFile?.basename, reply)
+    if (res.added > 0) {
+      new Notice(ui('已粘贴并整理至对应章节末尾的 Q&A'))
+      if (res.firstQaBlockId) {
+        host.navigateToQaBlock(res.firstQaBlockId, false)
+      }
+    } else if (res.skipped > 0) {
+      new Notice(ui('该条评论已整理为 Q&A'))
+    }
+  }
+
   return (
     <div className="blo-comments-pane">
       <div className={`blo-comments-header${filter !== 'question' ? ' is-split-pager' : ''}`}>
@@ -489,7 +539,7 @@ function CommentsPanel({
               type="button"
               className="blo-comments-ai-copy mod-cta"
               disabled={pendingPageQuestions.length === 0}
-              aria-label={ui('打包复制当前页所有划线疑问与定位信息，方便分批喂给 AI 逐条解答')}
+              aria-label={ui('打包复制当前页未整理进 Q&A 的划线疑问与定位信息，方便分批喂给 AI 逐条解答')}
               data-tooltip-position="bottom"
               onClick={() => host.copyCommentsForAi('minimal', pendingPageQuestions.map(c => c.id))}
             >
@@ -792,9 +842,22 @@ function CommentsPanel({
                 <div className="blo-comment-footer" onClick={e => e.stopPropagation()}>
                   <button
                     type="button"
+                    className="blo-comment-qa-paste"
+                    aria-label={ui('粘贴剪贴板内容并整理至 Q&A')}
+                    data-tooltip-position="bottom"
+                    onClick={() => { void handlePasteReplyToQa(comment) }}
+                  >
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="8" y="2" width="8" height="4" rx="1" />
+                      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                      <path d="M9 14h6M9 18h4" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
                     className="blo-comment-qa-trigger"
                     aria-label={ui('将此疑问写入对应章节末尾的 Q&A 并在正文回复')}
-                    data-tooltip-position="top"
+                    data-tooltip-position="bottom"
                     onClick={() => handleInsertCommentToQa(comment)}
                   >
                     {ui('回复至 Q&A')}

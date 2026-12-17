@@ -5,6 +5,8 @@ import { blockDepth, groupEnd, isEditorSpacer, isListBlock } from '../blocks/mod
 import { parse } from '../wysimark/convert'
 import { wikiLinkHref } from '../wysimark/convert/obsidian-links'
 import type { Element as BloElement } from '../wysimark/convert/types'
+import { normalizePastedLatex } from '../wysimark/paste-markdown-plugin/latex-delimiters'
+import { separatePastedDisplayMath } from '../wysimark/paste-markdown-plugin/separate-display-math'
 import { ui } from '../wysimark/utils/translations'
 import { resolveCommentInEditor } from './anchor'
 import { getResolvedComments, setCommentQaBlocks } from './store'
@@ -205,10 +207,11 @@ function allocateQaBlockId(commentId: string, usedIds: Set<string>): string {
  * - Non-heading blocks preserve their original format (unordered lists stay unordered,
  *   ordered lists stay ordered, paragraphs/code/tables/quotes stay as-is with proper depth).
  */
-export function convertReplyMarkdownToQaChildren(markdownText: string, baseDepth = 1): BloElement[] {
+export function convertReplyMarkdownToQaChildren(markdownText: string, baseDepth = 1, fromHtml = false): BloElement[] {
   const trimmed = markdownText.trim()
   if (!trimmed) return []
-  const rawBlocks = parse(trimmed).filter(node => !isEditorSpacer(node)) as BloElement[]
+  const parsed = parse(normalizePastedLatex(trimmed), { enableInternalLinks: true, collapseListGaps: fromHtml })
+  const rawBlocks = separatePastedDisplayMath(parsed).filter(node => !isEditorSpacer(node)) as BloElement[]
   if (!rawBlocks.length) return []
 
   const result: BloElement[] = []
@@ -265,6 +268,8 @@ export type BuildCommentQaOptions = {
   blockId?: string
   noteBasename?: string
   qaBlockId?: string
+  /** Whether reply Markdown was converted from clipboard HTML (collapses loose list gaps). */
+  fromHtml?: boolean
   /**
    * Fallback child paragraph when a question has no replies yet:
    * - `'empty'`: insert a depth-1 empty paragraph ready for live editing in the main editor.
@@ -342,26 +347,10 @@ export function buildCommentQaNodes(
   const nodes: BloElement[] = [questionNode]
 
   if (isNote) {
-    const childSources = [
-      ...(bodyTrimmed ? [bodyTrimmed] : []),
-      ...replyTexts,
-    ]
-    const childGroups = childSources
-      .map(text => convertReplyMarkdownToQaChildren(text, 1))
-      .filter(group => group.length > 0)
-
-    childGroups.forEach((group, idx) => {
-      if (idx > 0) {
-        nodes.push({
-          type: 'horizontal-rule',
-          __blockDepth: 1,
-          children: [{ text: '' }],
-        } as BloElement)
-      }
-      nodes.push(...group)
-    })
-
-    if (!childGroups.length && options.emptyAnswer === 'empty') {
+    const childNodes = bodyTrimmed ? convertReplyMarkdownToQaChildren(bodyTrimmed, 1) : []
+    if (childNodes.length) {
+      nodes.push(...childNodes)
+    } else if (options.emptyAnswer === 'empty') {
       nodes.push({
         type: 'paragraph',
         __blockDepth: 1,
@@ -376,21 +365,9 @@ export function buildCommentQaNodes(
     nodes.push(withDepth(extra, 1 + blockDepth(extra)))
   }
 
-  const replyGroups = replyTexts
-    .map(text => convertReplyMarkdownToQaChildren(text, 1))
-    .filter(group => group.length > 0)
-
-  if (replyGroups.length > 0) {
-    replyGroups.forEach((group, idx) => {
-      if (idx > 0) {
-        nodes.push({
-          type: 'horizontal-rule',
-          __blockDepth: 1,
-          children: [{ text: '' }],
-        } as BloElement)
-      }
-      nodes.push(...group)
-    })
+  const replyNodes = replyTexts.flatMap(text => convertReplyMarkdownToQaChildren(text, 1, !!options.fromHtml))
+  if (replyNodes.length > 0) {
+    nodes.push(...replyNodes)
   } else if (options.emptyAnswer === 'empty') {
     nodes.push({
       type: 'paragraph',
@@ -537,10 +514,16 @@ function orderFreshComments(editor: Editor, comments: readonly NoteComment[]): N
  * so editing moves cleanly to the note itself (single source of truth).
  * Comments whose Q&A block already exists in the note are skipped untouched.
  */
+export type QaReplyInput = {
+  markdown: string
+  fromHtml?: boolean
+}
+
 export function insertCommentsIntoQa(
   editor: Editor,
   comments: readonly NoteComment[],
   noteBasename?: string,
+  repliesByCommentId?: ReadonlyMap<string, QaReplyInput>,
 ): QaOrganizeResult {
   const result: QaOrganizeResult = { added: 0, skipped: 0 }
   if (editor.wysimark.readOnly || !comments.length) return result
@@ -603,10 +586,13 @@ export function insertCommentsIntoQa(
         const nodesToInsert: BloElement[] = []
         if (target.existingQaIndex < 0) nodesToInsert.push(makeQaHeading(target.qaLevel))
         for (const item of items) {
-          const entryNodes = buildCommentQaNodes(item.comment, [], {
+          const reply = repliesByCommentId?.get(item.comment.id)
+          const replyText = reply?.markdown.trim() ?? ''
+          const entryNodes = buildCommentQaNodes(item.comment, replyText ? [replyText] : [], {
             blockId: item.blockId,
             noteBasename,
             qaBlockId: item.qaBlockId,
+            fromHtml: reply?.fromHtml,
             emptyAnswer: 'empty',
           })
           if (!entryNodes.length) continue
@@ -614,7 +600,7 @@ export function insertCommentsIntoQa(
           createdQaBlocks.set(item.comment.id, item.qaBlockId)
           if (!result.firstQaBlockId) {
             result.firstQaBlockId = item.qaBlockId
-            result.focusChildParagraph = item.comment.kind !== 'note'
+            result.focusChildParagraph = item.comment.kind !== 'note' && !replyText
           }
           result.added++
         }
@@ -640,8 +626,10 @@ export function insertCommentIntoQa(
   editor: Editor,
   comment: NoteComment,
   noteBasename?: string,
+  reply?: QaReplyInput,
 ): QaOrganizeResult {
-  return insertCommentsIntoQa(editor, [comment], noteBasename)
+  const map = reply?.markdown.trim() ? new Map([[comment.id, reply]]) : undefined
+  return insertCommentsIntoQa(editor, [comment], noteBasename, map)
 }
 
 /**

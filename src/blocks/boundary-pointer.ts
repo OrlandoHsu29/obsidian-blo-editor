@@ -29,7 +29,7 @@ export function selectBoundaryFromPointer(editor: Editor, event: MouseEvent<HTML
   const interactiveMarker = target.closest('button.wysimark-list-number:not(:disabled), li[data-task-checked] > [data-list-marker] svg')
   // Only intercept the press on an interactive marker; a click still opens its menu or toggles its task.
   if (interactiveMarker ? event.type !== 'mousedown' :
-    target.closest('button,input,textarea,select,[role="menu"],[data-wysimark-toolbar],[data-wysimark-image-resize]')) return false
+    target.closest('button,input,textarea,select,[role="menu"],[data-wysimark-toolbar],[data-wysimark-image-resize],.wysimark-overlay')) return false
   const listStart = event.detail <= 1 && listMarkerStart(editor, target, event.clientX, event.clientY)
   if (listStart) {
     event.preventDefault()

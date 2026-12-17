@@ -6,8 +6,9 @@ import { ReactEditor, useSlateStatic } from 'slate-react'
 import { ui } from '../../utils/translations'
 import { beginTableCellEdit, clearTableAxisSelection, isTableCellEditing, prepareTableCellComposition, selectTableCell, selectWholeTableDrag, tableCellSelection } from '../cell-selection'
 import type { TableColumnAlign, TableElement } from '../types'
-import { useBlockToolbarPosition } from '../../use-reposition/hooks/use-block-toolbar-position'
+import { useImperativeBlockToolbarPosition } from '../../use-reposition/hooks/use-block-toolbar-position'
 import { editorOverlayViewport } from '../../use-reposition/observe-anchored-overlay'
+import type { Rect } from '../../use-reposition/types'
 import { structuredBlockBounds } from '../../../blocks/structured-block'
 import { caretRangeFromPointer, preservePointerSelectionClick, setPointerSelection, tableCellFromDragPoint, tableCellFromPointer } from '../../../blocks/pointer-selection'
 import { isDomElement } from '../../../dom-guards'
@@ -132,14 +133,24 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
   useLayoutEffect(() => {
     setTableAnchor(active && !readOnly ? ReactEditor.toDOMNode(editor, element) as HTMLTableElement : null)
   }, [active, editor, element, readOnly])
-  const anchorRect=useCallback(()=>{
-    const bounds=structuredBlockBounds(tableAnchor!),viewport=editorOverlayViewport(tableAnchor!)
+  const anchorRect=useCallback((viewport: Rect)=>{
+    const bounds=structuredBlockBounds(tableAnchor!)
     const left=Math.max(bounds.left,viewport.left),right=Math.min(bounds.right,viewport.right)
     return {...bounds,left,right,width:Math.max(0,right-left)}
   },[tableAnchor])
+  // Portal into the editor's scrolling shell so the browser compositor scrolls the
+  // toolbar with the table at 0ms lag while escaping Slate chunk paint containment.
+  const shellHost = tableAnchor?.closest<HTMLElement>('[data-wysimark-shell]') ?? null
   // Only reserve the extra action row when its insert/delete control is open.
   const actionRow=cells?.axis==='column'||insertions.some(insertion=>insertion.axis==='column')
-  const menu = useBlockToolbarPosition(tableAnchor, menuRef, { active: active && !readOnly, alignment: 'center', aboveGap: actionRow?62:28, belowGap: 16, getAnchorRect:anchorRect })
+  useImperativeBlockToolbarPosition(tableAnchor, menuRef, {
+    active: active && !readOnly,
+    alignment: 'center',
+    aboveGap: actionRow?62:28,
+    belowGap: 16,
+    getAnchorRect: anchorRect,
+    offsetParent: shellHost,
+  })
 
   useEffect(() => {
     if (readOnly) return
@@ -525,7 +536,9 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
   }
   return <>
     {active && tableAnchor && createPortal(<div ref={menuRef} className="wysimark-overlay wysimark-block-toolbar wysimark-table-actions" data-table-align-menu contentEditable={false}
-      style={{ position: 'fixed', left: menu.left, top: menu.top, maxWidth: menu.maxWidth, visibility: menu.visible ? 'visible' : 'hidden', pointerEvents: menu.visible ? 'auto' : 'none' }}>
+      onMouseDown={event => { event.preventDefault(); event.stopPropagation() }}
+      onClick={event => event.stopPropagation()}
+      style={{ position: shellHost ? 'absolute' : 'fixed' }}>
       {(['left', 'center', 'right'] as const).map(value => <button key={value} aria-label={ui(value === 'left' ? '列左对齐' : value === 'center' ? '列居中对齐' : '列右对齐')}
         onMouseDown={event => { event.preventDefault(); event.stopPropagation(); align(value) }}>
         <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -547,7 +560,7 @@ export function TableInteractions({ element, readOnly, active }: { element: Tabl
           <path d={key === 'headerRow' ? 'M3 3h18v6H3z' : 'M3 3h6v18H3z'} fill="currentColor" stroke="none" />
         </svg>
       </button>)}
-    </div>, hostDocument().body)}
+    </div>, shellHost ?? hostDocument().body)}
     {active && insertions.length > 0 && createPortal(<div ref={insertRef} contentEditable={false}>
       {insertions.map(insertion => <div key={insertion.axis} className="wysimark-overlay wysimark-table-actions wysimark-table-insert" data-table-insert={insertion.axis} data-insert-index={insertion.index} style={{ position: 'fixed', left: insertion.left, top: insertion.top }}>
       <button aria-label={ui(insertion.axis === 'row' ? insertion.index === element.children.length ? '下方插入行' : '上方插入行' : insertion.index === element.columns.length ? '右侧插入列' : '左侧插入列')} onMouseDown={event => { event.preventDefault(); event.stopPropagation(); insert(insertion) }}>

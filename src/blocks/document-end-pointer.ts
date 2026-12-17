@@ -8,7 +8,7 @@ import { startPointerSelection } from './pointer-selection'
 export function selectDocumentEndFromPointer(editor: Editor, event: MouseEvent, container: HTMLElement): boolean {
   if (editor.wysimark.readOnly || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false
   const target = event.target as HTMLElement
-  if (target.closest('button,input,textarea,select,a,[role="menu"],[data-wysimark-toolbar],[data-wysimark-image-resize],[data-wysimark-block]')) return false
+  if (target.closest('button,input,textarea,select,a,[role="menu"],[data-wysimark-toolbar],[data-wysimark-image-resize],[data-wysimark-block],.wysimark-overlay')) return false
   const lastIndex = editor.children.length - 1, last = editor.children[lastIndex]
   if (!last) return false
   const editable = ReactEditor.toDOMNode(editor, editor)

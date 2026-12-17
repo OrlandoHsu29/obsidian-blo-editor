@@ -274,7 +274,7 @@
 .wysimark-color-palette button[aria-pressed="true"] .wysimark-color-check { opacity:1; }
 @media (prefers-reduced-motion:reduce) { .wysimark-text-color-menu .wysimark-color-palette button { transition:none; } }
 .wysimark-container, .wysimark-overlay { color: var(--text-normal); }
-.wysimark-container [data-wysimark-shell] { border:0 !important; outline:none !important; color:var(--text-normal) !important; }
+.wysimark-container [data-wysimark-shell] { position:relative; border:0 !important; outline:none !important; color:var(--text-normal) !important; }
 .wysimark-reading [data-wysimark-toolbar] { display:none; }
 
 /* The renderer draws the rule once with ::before; suppress theme hr borders. */

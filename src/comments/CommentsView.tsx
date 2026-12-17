@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { createRoot, Root } from 'react-dom/client'
-import { ItemView, Notice, WorkspaceLeaf } from 'obsidian'
+import { App, Component, ItemView, Keymap, MarkdownRenderer, Notice, WorkspaceLeaf } from 'obsidian'
 import type { Editor } from 'slate'
 import { ui } from '../wysimark/utils/translations'
 import type BloEditorPlugin from '../main'
@@ -68,35 +68,107 @@ function handleCommentTextareaKeyDown(
   onSubmit()
 }
 
-function CollapsibleCommentText({ text, className }: { text: string; className: string }) {
+const CollapsibleCommentMarkdown = React.memo(function CollapsibleCommentMarkdown({
+  app,
+  sourcePath,
+  text,
+  className,
+}: {
+  app: App
+  sourcePath: string
+  text: string
+  className: string
+}) {
   const [expanded, setExpanded] = React.useState(false)
   const [overflows, setOverflows] = React.useState(false)
-  const textRef = React.useRef<HTMLDivElement>(null)
+  const containerRef = React.useRef<HTMLDivElement>(null)
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const expandedRef = React.useRef(expanded)
+  expandedRef.current = expanded
+
+  const measureOverflow = React.useCallback(() => {
+    const el = containerRef.current
+    if (!el || expandedRef.current) return
+    if (el.clientWidth === 0 && el.clientHeight === 0) return
+    const next = el.scrollHeight > el.clientHeight + 2
+    setOverflows(prev => (prev === next ? prev : next))
+  }, [])
+
+  React.useEffect(() => {
+    const hostEl = contentRef.current
+    if (!hostEl) return
+    let cancelled = false
+    const component = new Component()
+    component.load()
+    const target = hostEl.createDiv({ cls: 'blo-comment-md-content' })
+
+    void MarkdownRenderer.render(app, text, target, sourcePath, component)
+      .then(() => {
+        if (cancelled) return
+        const win = hostEl.ownerDocument.defaultView ?? window
+        measureOverflow()
+        win.requestAnimationFrame(measureOverflow)
+      })
+      .catch(() => {
+        if (cancelled) return
+        target.setText(text)
+        measureOverflow()
+      })
+
+    return () => {
+      cancelled = true
+      component.unload()
+      target.remove()
+    }
+  }, [app, sourcePath, text, measureOverflow])
 
   React.useLayoutEffect(() => {
-    const el = textRef.current
-    if (!el) return
-    const measure = () => {
-      if (!textRef.current) return
-      if (!expanded) {
-        setOverflows(textRef.current.scrollHeight > textRef.current.clientHeight + 2)
-      }
-    }
-    measure()
-    const Observer = el.ownerDocument.defaultView?.ResizeObserver
+    const container = containerRef.current
+    const content = contentRef.current
+    if (!container || !content) return
+    measureOverflow()
+    const Observer = container.ownerDocument.defaultView?.ResizeObserver
     if (!Observer) return
-    const observer = new Observer(measure)
-    observer.observe(el)
+    const observer = new Observer(entries => {
+      for (const entry of entries) {
+        if (entry.contentRect.width === 0 && entry.contentRect.height === 0) return
+      }
+      measureOverflow()
+    })
+    observer.observe(container)
+    observer.observe(content)
     return () => observer.disconnect()
-  }, [text, expanded])
+  }, [measureOverflow])
+
+  React.useLayoutEffect(() => {
+    if (!expanded) measureOverflow()
+  }, [expanded, measureOverflow])
+
+  const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null
+    const internalLink = target?.closest?.('a.internal-link') as HTMLAnchorElement | null
+    if (internalLink) {
+      e.preventDefault()
+      e.stopPropagation()
+      const href = internalLink.getAttribute('data-href') ?? internalLink.getAttribute('href')
+      if (href) {
+        void app.workspace.openLinkText(href, sourcePath, Keymap.isModEvent(e.nativeEvent))
+      }
+      return
+    }
+    if (target?.closest?.('a, button, input')) {
+      e.stopPropagation()
+    }
+  }
 
   return (
     <div className="blo-comment-collapsible">
       <div
-        ref={textRef}
-        className={`${className}${!expanded ? ' is-clamped' : ''}`}
+        ref={containerRef}
+        className={`${className} blo-comment-md markdown-rendered${!expanded ? ' is-clamped' : ''}${!expanded && overflows ? ' has-overflow' : ''}`}
+        onClick={handleClick}
       >
-        {text}
+        <div ref={contentRef} className="blo-comment-md-inner" />
       </div>
       {(overflows || expanded) && (
         <button
@@ -112,12 +184,14 @@ function CollapsibleCommentText({ text, className }: { text: string; className: 
       )}
     </div>
   )
-}
+})
 
 function CommentsPanel({
+  app,
   host,
   revealRequest,
 }: {
+  app: App
   host: CommentsHostView | null
   revealRequest: { commentId: string; seq: number } | null
 }) {
@@ -646,7 +720,12 @@ function CommentsPanel({
                   </div>
                 </div>
               ) : (
-                <CollapsibleCommentText text={comment.body} className="blo-comment-body" />
+                <CollapsibleCommentMarkdown
+                  app={app}
+                  sourcePath={host.currentFile.path}
+                  text={comment.body}
+                  className="blo-comment-body"
+                />
               )}
 
               {organizedQa ? (
@@ -730,7 +809,12 @@ function CommentsPanel({
                               </>
                             ) : (
                               <>
-                                <CollapsibleCommentText text={reply.body} className="blo-comment-reply-body" />
+                                <CollapsibleCommentMarkdown
+                                  app={app}
+                                  sourcePath={host.currentFile.path}
+                                  text={reply.body}
+                                  className="blo-comment-reply-body"
+                                />
                                 {!host.readOnly && !comment.resolved && (
                                   <div className="blo-comment-reply-actions">
                                     <button
@@ -902,6 +986,7 @@ export class CommentsView extends ItemView {
     if (!this.root) return
     this.root.render(
       <CommentsPanel
+        app={this.app}
         host={this.currentHost}
         revealRequest={this.revealRequest}
       />,

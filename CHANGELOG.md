@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.2 — 2026-12-17
+
+### 中文
+
+- 评论工作流重构为「疑问 / 注释」双标签与单轨正文 Q&A：
+  - 侧边栏改为 `所有 / 注释 / 疑问` 三栏分类（暖琥珀色「疑问」与蓝色「注释」清晰区分，旧版 `resolved` 字段自动兼容迁移）；新建和编辑评论支持左下角二选一图标切换及 `Tab` 快捷键切换类型；「所有 / 注释」顶栏采用居中紧凑分页器与两侧留白分割线。
+  - 评论正文支持 Obsidian 原生 Markdown 富文本渲染（加粗、列表、代码、表格、公式与内部双链），长内容自动折叠并带底部渐隐遮罩。
+  - 移除侧边栏独立回复编辑区，统一在正文 Blo 编辑器中撰写和修改回答：「疑问」卡片右下角提供「回复至 Q&A」（自动跳入缩进空行聚焦）与「粘贴剪贴板内容并整理至 Q&A」（支持网页 HTML 表格/公式转换、LaTeX 定界符规范化与多级标题转缩进列表）；导出笔记勾选包含评论时保留已整理的 Q&A，未整理的注释自动按 `关于“<划线内容>”` + 注释正文整理，未整理的疑问自动补入未解答占位提示。
+  - AI 批量引用自动过滤已整理入 Q&A 的疑问；支持在正文中对划线文段或行内公式 `Ctrl/Cmd+点击` 直达对应评论；悬浮角标按疑问/注释自动配色，并修复表格选格未编辑态下悬停角标被屏蔽的问题。
+- 表格悬浮工具栏零滞后滚动优化：将表格悬浮工具栏迁入 `[data-wysimark-shell]` 改用指令式 `position: absolute` 定位并缓存面板尺寸，随浏览器合成线程同步滚动，消除滚动滞后并减少滚动期 React 重渲染。
+- 优化表格单元格指针反馈：编辑模式下未进入文字编辑态的表格单元格（含内部链接与行内公式）显示常规箭头指针，仅在进入编辑态的单元格内显示工字型光标。
+
+### English
+
+- Redesign inline comments around **Question / Note** tags and a single-track Q&A workflow:
+  - Replace the archive model with **All / Note / Question** tabs (warm amber questions vs. blue notes, migrating legacy `resolved` metadata automatically), bottom-left icon tag pickers with `Tab` shortcut switching during create/edit, and a centered compact pager flanked by inset divider lines on **All / Note**.
+  - Render comment bodies with Obsidian's native Markdown renderer (bold, lists, code, tables, LaTeX math, and clickable internal wikilinks) with `max-height` clamping and a bottom fade mask.
+  - Remove redundant sidebar reply editors so the main Blo editor is the single editing surface: **Question** cards offer **Reply in Q&A** (inserts an indented blank line and focuses the caret) and **Paste clipboard and organize into Q&A** (converts clipboard HTML tables/math, normalizes LaTeX delimiters, and turns multi-level headings into indented lists). Exporting with comments keeps organized Q&A intact, formats unorganized notes as `About "<quote>"` with the note body underneath, and adds an unanswered placeholder for unorganized questions.
+  - Exclude questions already organized into Q&A from AI batch prompts; add `Ctrl/Cmd+Click` jump on commented text and inline math; match floating comment badge colors to Question/Note; and allow hover badges inside selected non-editing table cells.
+- Eliminate table floating toolbar scroll lag while reducing CPU cost: portal the toolbar into `[data-wysimark-shell]` with imperative `position: absolute` positioning, cached panel sizing, and viewport reuse so the browser compositor scrolls it in lockstep without React re-renders.
+- Show the default arrow cursor on non-editing table cells (including links and inline formulas inside them) in edit mode, switching to the text I-beam only inside the actively edited cell.
+
+
 ## 0.3.1 — 2026-12-16
 
 ### 中文

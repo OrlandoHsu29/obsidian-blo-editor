@@ -8,10 +8,10 @@ import { expandedMarkItems } from './mark-items'
 import { listItems } from './list-items'
 import { headingPrefixItem } from './heading-items'
 import { expandedQuoteItems } from './quote-items'
-import { blockIndentItems, clearStyleItem, historyItems, utilityItems } from './utility-items'
+import { blockIndentItem, clearStyleItem, historyItems, utilityItems } from './utility-items'
 
 // Keep these tools visible longer when resizing, and show them by default in quick memo.
-const primaryToolbarButtons = new Set(['paragraph-style', 'heading-prefix', 'clear-formatting', 'undo', 'redo', 'text-color', 'highlight', 'outdent', 'indent', 'inline-math', 'table', 'link', 'attachment'])
+const primaryToolbarButtons = new Set(['paragraph-style', 'heading-prefix', 'indent', 'clear-formatting', 'undo', 'redo', 'text-color', 'highlight', 'inline-math', 'table', 'link', 'attachment'])
 
 function pick(items:MenuItemData[],title:string):Exclude<MenuItemData,'divider'> {
   const item=items.find(item=>item!=='divider'&&item.title===title)
@@ -27,6 +27,7 @@ function entry(id: string, item: MenuItemData): ToolbarEntry {
 export const toolbarGroups: ToolbarEntry[][] = [
   [entry('paragraph-style',pick(compactBlockItems,t('paragraphStyle'))),
     entry('heading-prefix',headingPrefixItem),
+    entry('indent',blockIndentItem),
     entry('clear-formatting',clearStyleItem)],
   [entry('undo',historyItems[0]),entry('redo',historyItems[1])],
   [entry('text-color',expandedMarkItems[0]),entry('highlight',pick(expandedMarkItems,ui('高亮'))),entry('bold',pick(expandedMarkItems,t('bold'))),
@@ -40,7 +41,6 @@ export const toolbarGroups: ToolbarEntry[][] = [
       { title: ui('行间公式'), icon: FormulaBlock, hotkey: 'mod+alt+m', focusEditor: false, disabled: editor => !canInsertBlockMath(editor), action: editor => { editor.math.insertBlock() } },
     ] }),
     entry('horizontal-rule',pick(dialogItems,t('horizontalRule')))],
-  [entry('outdent',blockIndentItems[0]),entry('indent',blockIndentItems[1])],
   [entry('table',pick(dialogItems,t('insertTable'))),
     entry('link',pick(dialogItems,t('insertLink'))),
     entry('attachment',pick(dialogItems,t('insertAttachment'))),

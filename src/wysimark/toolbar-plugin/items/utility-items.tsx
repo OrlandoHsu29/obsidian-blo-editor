@@ -5,15 +5,14 @@ import * as Icon from '../icons'
 import { HistoryEditor } from 'slate-history'
 import { Editor, Range } from 'slate'
 import { blockDepth, canIndentBlock, currentRootBlock, indentCurrentBlock, indentSelectedBlocks, selectedRootBlocks } from '../../../blocks/model'
-import { t } from '../../utils/translations'
 function selectedDepths(editor:Editor) {
   const nodes=selectedRootBlocks(editor).map(({node})=>node)
   return nodes.some(node=>!canIndentBlock(node))?[]:nodes.map(blockDepth)
 }
-function indentMenu(delta:1|-1):MenuItemData {
+function indentActions(delta:1|-1):Exclude<MenuItemData,'divider'>[] {
   const icon=delta===1?Icon.IncreaseDepth:Icon.DecreaseDepth
   const hotkey=delta===1?'tab':'shift+tab'
-  const children:Exclude<MenuItemData,'divider'>[]=[
+  return [
     {title:ui(delta===1?'缩进（包含子项）':'回退（包含子项）'),icon,hotkey,
       disabled:editor=>{const depths=selectedDepths(editor);return editor.wysimark.readOnly||!depths.length||(delta===1?depths.some(depth=>depth>=32):!depths.some(depth=>depth>0))},
       action:editor=>{indentSelectedBlocks(editor,delta)}},
@@ -21,10 +20,15 @@ function indentMenu(delta:1|-1):MenuItemData {
       disabled:editor=>{const current=currentRootBlock(editor);return editor.wysimark.readOnly||!current||!canIndentBlock(current.node)||(delta===1?blockDepth(current.node)>=32:blockDepth(current.node)===0)},
       action:editor=>{indentCurrentBlock(editor,delta)}},
   ]
-  return {title:t(delta===1?'increaseDepth':'decreaseDepth'),icon,hotkey,more:true,children,
-    disabled:editor=>children.every(item=>item.disabled?.(editor))}
 }
-export const blockIndentItems:MenuItemData[]=[indentMenu(-1),indentMenu(1)]
+const increaseIndentActions=indentActions(1)
+const decreaseIndentActions=indentActions(-1)
+const allIndentActions=[...increaseIndentActions,...decreaseIndentActions]
+export const blockIndentItem:Exclude<MenuItemData,'divider'>={
+  title:ui('缩进'),icon:Icon.IncreaseDepth,more:true,
+  children:[...increaseIndentActions,'divider',...decreaseIndentActions],
+  disabled:editor=>allIndentActions.every(item=>item.disabled?.(editor)),
+}
 export const clearStyleItem:MenuItemData={title:ui("清除格式"),icon:Icon.ClearFormatting,action:editor=>clearFormatting(editor)}
 export const historyItems:MenuItemData[]=[
   {title:ui('撤销'),icon:Icon.Undo,hotkey:'mod+z',disabled:editor=>!HistoryEditor.isHistoryEditor(editor)||!editor.history.undos.length,action:editor=>{if(HistoryEditor.isHistoryEditor(editor)&&editor.history.undos.length)editor.undo()}},

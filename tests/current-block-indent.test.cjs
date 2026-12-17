@@ -1,8 +1,8 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),Module=require('node:module');
 const {createEditor,Editor,Transforms}=require('slate'),{withHistory}=require('slate-history');
 const loaded=new Module('current-block-indent.cjs');loaded.require=id=>id==='obsidian'?{getLanguage:()=> 'en',Platform:{isMacOS:false}}:require(id);
-loaded._compile(buildSync({stdin:{contents:"export {indentCurrentBlock,indentSelectedBlocks,blockDepth} from './src/blocks/model';export {editorCommands,installEditorHotkeys} from './src/editor-hotkeys';export {blockIndentItems} from './src/wysimark/toolbar-plugin/items/utility-items';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-history','slate-react','react','react-dom'],write:false}).outputFiles[0].text,'current-block-indent.cjs');
-const {indentCurrentBlock,indentSelectedBlocks,blockDepth,editorCommands,installEditorHotkeys,blockIndentItems}=loaded.exports;
+loaded._compile(buildSync({stdin:{contents:"export {indentCurrentBlock,indentSelectedBlocks,blockDepth} from './src/blocks/model';export {editorCommands,installEditorHotkeys} from './src/editor-hotkeys';export {blockIndentItem} from './src/wysimark/toolbar-plugin/items/utility-items';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',external:['obsidian','slate','slate-history','slate-react','react','react-dom'],write:false}).outputFiles[0].text,'current-block-indent.cjs');
+const {indentCurrentBlock,indentSelectedBlocks,blockDepth,editorCommands,installEditorHotkeys,blockIndentItem}=loaded.exports;
 const p=(text,depth)=>({type:'paragraph',__blockDepth:depth,children:[{text}]});
 function fixture(){const e=withHistory(createEditor());e.wysimark={readOnly:false};e.children=[p('Parent',2),p('Child',3),{type:'task-list-item',depth:4,children:[{text:'Grandchild'}]},p('Following',1)];Transforms.select(e,{path:[0,0],offset:3});return e}
 test('current-block commands preserve descendants, content, caret and undo',()=>{
@@ -41,11 +41,15 @@ test('native indentation bindings use only the current Blo block',()=>{
  custom.set('editor:indent-list',[{key:'F8',modifiers:[]}]);commands.handle(e,event(']'));assert.deepEqual(e.children.map(blockDepth),[2,3,4,1]);
  const reassigned={...event('F8'),ctrlKey:false};assert.equal(commands.handle(e,reassigned),true);assert.deepEqual(e.children.map(blockDepth),[3,3,4,1]);
 });
-test('indent and outdent buttons only open two independently enabled scope choices',()=>{
- for(const[menu,delta]of[[blockIndentItems[0],-1],[blockIndentItems[1],1]]){
-  const e=fixture();assert.equal(menu.action,undefined);assert.equal(menu.more,true);assert.equal(menu.children.length,2);assert.equal(menu.disabled(e),false);
-  const[tree,current]=menu.children;tree.action(e);assert.deepEqual(e.children.map(blockDepth),[2+delta,3+delta,4+delta,1]);
+test('merged indent button opens four scoped indent/outdent choices split by a divider',()=>{
+ assert.equal(blockIndentItem.action,undefined);assert.equal(blockIndentItem.more,true);assert.equal(blockIndentItem.children.length,5);assert.equal(blockIndentItem.children[2],'divider');
+ const [indentTree,indentCurrent,,outdentTree,outdentCurrent]=blockIndentItem.children;
+ for(const[tree,current,delta]of[[indentTree,indentCurrent,1],[outdentTree,outdentCurrent,-1]]){
+  const e=fixture();assert.equal(blockIndentItem.disabled(e),false);
+  tree.action(e);assert.deepEqual(e.children.map(blockDepth),[2+delta,3+delta,4+delta,1]);
   const one=fixture();current.action(one);assert.deepEqual(one.children.map(blockDepth),[2+delta,3,4,1]);
-  one.wysimark.readOnly=true;assert.equal(menu.disabled(one),true);assert.equal(current.disabled(one),true);
+  one.wysimark.readOnly=true;assert.equal(blockIndentItem.disabled(one),true);assert.equal(current.disabled(one),true);
  }
+ const shallow=fixture();Transforms.setNodes(shallow,{__blockDepth:0},{at:[0]});
+ assert.equal(blockIndentItem.disabled(shallow),false);assert.equal(indentCurrent.disabled(shallow),false);assert.equal(outdentCurrent.disabled(shallow),true);
 });

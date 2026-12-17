@@ -45,7 +45,12 @@ test('memo toolbars preserve primary tools and put every other tool in More exac
  const {items,primaryCount}=toolbarItemLayout(()=>true,true),primary=visibleToolbarItems(()=>true,true);
  assert.deepEqual(items.slice(0,primaryCount),primary);assert.ok(items.length>primaryCount);
  const actual=buttons(items),expected=buttons(visibleToolbarItems());assert.equal(actual.length,expected.length);
- for(const id of ['outdent','indent'])assert.ok(primary.includes(toolbarGroups.flat().find(entry=>entry.id===id).item));
+ const indentEntry=toolbarGroups.flat().find(entry=>entry.id==='indent');
+ assert.ok(indentEntry&&primary.includes(indentEntry.item));
+ assert.equal(toolbarGroups.flat().find(entry=>entry.id==='outdent'),undefined);
+ assert.deepEqual(toolbarGroups[0].map(entry=>entry.id),['paragraph-style','heading-prefix','indent','clear-formatting']);
+ assert.equal(indentEntry.item.children.length,5);
+ assert.equal(indentEntry.item.children[2],'divider');
  const formula=toolbarGroups.flat().find(entry=>entry.id==='inline-math').item;
  const find=toolbarGroups.flat().find(entry=>entry.id==='find-replace').item;
  assert.ok(primary.includes(formula));

@@ -129,6 +129,7 @@ export const translations = {
   }
 } as const
 export const uiMessages = {
+  '缩进': { zh: '缩进', en: 'Indent' },
   '缩进（包含子项）': { zh: '缩进（包含子项）', en: 'Indent with children' },
   '回退（包含子项）': { zh: '回退（包含子项）', en: 'Outdent with children' },
   '仅缩进当前块': { zh: '仅缩进当前块', en: 'Indent current block only' },

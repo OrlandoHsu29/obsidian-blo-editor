@@ -33,7 +33,9 @@ body{padding:0!important;margin:0!important;font-family:var(--font-text);font-si
 [data-blo-image]>img{height:auto!important}
 [data-blo-drawing]{max-width:100%!important;outline:none!important;box-shadow:none!important}
 [data-blo-math]{outline:none!important;break-inside:avoid}
+.blo-comment-mark,[data-blo-comment="true"]{--blo-comment-bg:transparent!important;--blo-comment-border:transparent!important}
 .blo-comment-mark,.blo-math[data-blo-comment="true"]{background:none!important;border-bottom:none!important}
+[data-blo-continuous="true"][data-blo-comment="true"]::before{border-bottom-color:transparent!important}
 .blo-pdf-title{font-size:2em;font-weight:700;line-height:1.3;margin:0 0 1em;break-after:avoid-page}
 `;
 

@@ -1,8 +1,9 @@
 import { clsx } from 'clsx'
-import { type CSSProperties, type MutableRefObject, type Ref, useLayoutEffect, useRef } from 'react'
+import { type CSSProperties, type MutableRefObject, type Ref, useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { Path, Range } from 'slate'
 import { ReactEditor, RenderElementProps, useReadOnly, useSlateSelection, useSlateStatic } from 'slate-react'
 import { inlineStyleProps } from '../../blocks/typography'
+import { getInlineCodeCommentDecoration, subscribeEditorComments } from '../../comments/store'
 import { useContinuousInlineMarks } from '../utils/continuous-inline-marks'
 import { $InlineCode } from './styles'
 import type { InlineCodeElement } from './types'
@@ -61,10 +62,28 @@ function EmptyInlineCodeCaret({ element }: { element: InlineCodeElement }) {
 }
 
 export function InlineCode({ element, attributes, children }: Omit<RenderElementProps, 'element'> & { element: InlineCodeElement }) {
+  const editor = useSlateStatic()
   const readOnly = useReadOnly()
   const empty = element.children.every(text => text.text === '')
+  const subscribeCodeComment = useCallback(
+    (listener: () => void) => subscribeEditorComments(editor, listener),
+    [editor],
+  )
+  const codeCommentKey = useSyncExternalStore(
+    subscribeCodeComment,
+    () => {
+      const info = getInlineCodeCommentDecoration(editor, element)
+      return info ? `${info.commentId}:${info.active ? 1 : 0}:${info.kind}:${info.continuesLeft ? 1 : 0}:${info.continuesRight ? 1 : 0}` : ''
+    },
+    () => '',
+  )
+  const [commentId, commentActiveFlag, commentKind, commentLeftFlag, commentRightFlag] = codeCommentKey
+    ? codeCommentKey.split(':')
+    : ['', '0', 'question', '0', '0']
+  const codeCommented = !!commentId
+  const codeCommentActive = codeCommented && commentActiveFlag === '1'
   const marks = uniformInlineCodeMarks(element.children)
-  const decorated = marks.highlight || marks.strike || marks.underline
+  const decorated = marks.highlight || marks.strike || marks.underline || codeCommented
   const codeRef = useRef<HTMLElement | null>(null)
   const probeHostRef = useRef<HTMLSpanElement | null>(null)
   const slateRef = (attributes as { ref?: Ref<HTMLElement> }).ref
@@ -87,6 +106,12 @@ export function InlineCode({ element, attributes, children }: Omit<RenderElement
       : undefined
 
   return <$InlineCode {...attributes} ref={setCodeRef} data-inline-code spellCheck={false}
+    data-blo-comment={codeCommented ? 'true' : undefined}
+    data-blo-comment-active={codeCommentActive ? 'true' : undefined}
+    data-blo-comment-id={codeCommented ? commentId : undefined}
+    data-blo-comment-kind={codeCommented ? commentKind : undefined}
+    data-blo-comment-left={codeCommented && commentLeftFlag === '1' ? 'true' : undefined}
+    data-blo-comment-right={codeCommented && commentRightFlag === '1' ? 'true' : undefined}
     className={clsx({
       '--underline': marks.underline,
       '--strike': marks.strike,

@@ -192,6 +192,33 @@ test('disambiguates repeated quotes with pre/suf and supports inline code + inli
   assert.equal(r1.mathPaths.length, 1);
   assert.deepEqual(r1.mathPaths[0], [0, 3]);
   assert.equal(map.byMath.size, 1);
+  const mathInfo = map.byMath.get(editor.children[0].children[3]);
+  assert.equal(mathInfo.continuesLeft, true);
+  assert.equal(mathInfo.continuesRight, true);
+  // Both full inline-code chips (paragraph + table cell) are tracked in byCode with edge continuation flags.
+  const paraCodeNode = editor.children[0].children[1];
+  const cellCodeNode = editor.children[1].children[1].children[1].children[0].children[1];
+  assert.equal(map.byCode.get(paraCodeNode)?.continuesLeft, false);
+  assert.equal(map.byCode.get(paraCodeNode)?.continuesRight, true);
+  assert.equal(map.byCode.get(cellCodeNode)?.continuesLeft, false);
+  assert.equal(map.byCode.get(cellCodeNode)?.continuesRight, true);
+  // Comment spanning across text before and after inline-code sets both continuesLeft and continuesRight.
+  const surroundingDraft = captureCommentDraft(editor, {
+    anchor: { path: [0, 0], offset: 4 },
+    focus: { path: [0, 2], offset: 3 },
+  });
+  const cSurrounding = addEditorComment(editor, surroundingDraft, '前后夹带行内代码');
+  const surroundingMap = buildResolvedCommentMap(editor, [cSurrounding], null);
+  assert.equal(surroundingMap.byCode.get(paraCodeNode)?.continuesLeft, true);
+  assert.equal(surroundingMap.byCode.get(paraCodeNode)?.continuesRight, true);
+  // Partial inline-code selection stays leaf-level and must not mark the whole chip continuous.
+  const partialCodeDraft = captureCommentDraft(editor, {
+    anchor: { path: [0, 1, 0], offset: 0 },
+    focus: { path: [0, 1, 0], offset: 2 },
+  });
+  const cPartial = addEditorComment(editor, partialCodeDraft, '只标前两个字符');
+  const partialMap = buildResolvedCommentMap(editor, [cPartial], null);
+  assert.equal(partialMap.byCode.size, 0);
   assert.equal(r2.range.anchor.path[1], 4);
   assert.equal(r3.range.anchor.path[1], 1);
   assert.equal(r3.range.anchor.path[2], 1);

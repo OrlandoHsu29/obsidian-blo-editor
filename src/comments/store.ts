@@ -2,7 +2,7 @@ import { Element } from 'slate'
 import type { Editor, Node } from 'slate'
 import { customAlphabet } from 'nanoid'
 import { buildResolvedCommentMap } from './anchor'
-import type { ResolvedCommentMap } from './anchor'
+import type { InlineCommentInfo, ResolvedCommentMap } from './anchor'
 import type { CommentDraft, CommentKind, NoteComment } from './types'
 
 const randomId = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', 8)
@@ -253,8 +253,17 @@ export function getResolvedComments(editor: Editor): ResolvedCommentMap {
 export function getMathCommentDecoration(
   editor: Editor,
   node: Node,
-): { commentId: string; active: boolean; kind: CommentKind } | undefined {
+): InlineCommentInfo | undefined {
   const entry = stores.get(editor)
   if (!entry || !entry.state.comments.length) return undefined
   return getResolvedComments(editor).byMath.get(node)
+}
+
+export function getInlineCodeCommentDecoration(
+  editor: Editor,
+  node: Node,
+): InlineCommentInfo | undefined {
+  const entry = stores.get(editor)
+  if (!entry || !entry.state.comments.length) return undefined
+  return getResolvedComments(editor).byCode.get(node)
 }

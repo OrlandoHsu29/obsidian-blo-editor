@@ -31,11 +31,13 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     () => {
       if (element.type !== "math-inline") return ""
       const info = getMathCommentDecoration(editor, element)
-      return info ? `${info.commentId}:${info.active ? 1 : 0}:${info.kind}` : ""
+      return info ? `${info.commentId}:${info.active ? 1 : 0}:${info.kind}:${info.continuesLeft ? 1 : 0}:${info.continuesRight ? 1 : 0}` : ""
     },
     () => "",
   )
-  const [mathCommentId, mathCommentActiveFlag, mathCommentKind] = mathCommentKey ? mathCommentKey.split(":") : ["", "0", "question"]
+  const [mathCommentId, mathCommentActiveFlag, mathCommentKind, mathCommentLeftFlag, mathCommentRightFlag] = mathCommentKey
+    ? mathCommentKey.split(":")
+    : ["", "0", "question", "0", "0"]
   const editingHeight = useMathEditing(editor, element)
   const editing = editingHeight !== undefined && !readOnly
   const mathCommented = !!mathCommentId && !editing
@@ -96,7 +98,7 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     return () => { cancelled = true; target.replaceChildren() }
   }, [element.latex, display, editing])
 
-  useContinuousInlineMarks(wrapper, decorated && !display, { deps: [element.latex, readOnly] })
+  useContinuousInlineMarks(wrapper, (decorated || mathCommented) && !display, { deps: [element.latex, readOnly] })
 
   const finish = (moveCaret = false) => {
     editMath(editor)
@@ -160,6 +162,8 @@ export function MathFormula({ element, attributes, children }: Omit<RenderElemen
     data-blo-comment-active={mathCommentActive ? "true" : undefined}
     data-blo-comment-id={mathCommented ? mathCommentId : undefined}
     data-blo-comment-kind={mathCommented ? mathCommentKind : undefined}
+    data-blo-comment-left={mathCommented && mathCommentLeftFlag === "1" ? "true" : undefined}
+    data-blo-comment-right={mathCommented && mathCommentRightFlag === "1" ? "true" : undefined}
     className={clsx("blo-math", {
       "is-selected": selected && !readOnly && !inInactiveTableCell,
       "is-editing": editing,

@@ -8,17 +8,11 @@ export const $MarksSpan = styled("span")`
     font-style: italic;
   }
   &.--underline {
-    text-decoration: underline;
+    border-bottom: 1.5px solid currentColor;
+    padding-bottom: 1px;
   }
   &.--strike {
     text-decoration: line-through;
-  }
-  /**
-   * Text decorations don't merge automatically so we make a special one
-   * when there is both an underline and a strike through.
-   */
-  &.--underline.--strike {
-    text-decoration: underline line-through;
   }
   &.--highlight {
     background-color: var(--text-highlight-bg, rgba(255, 208, 0, 0.4));

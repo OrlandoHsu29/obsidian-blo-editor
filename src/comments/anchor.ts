@@ -10,9 +10,26 @@ type FlatSegment =
   | { kind: 'text'; path: Path; start: number; end: number; text: string }
   | { kind: 'math'; path: Path; start: number; end: number; text: string }
 
+type CodeSpan = { path: Path; start: number; end: number }
+
+export type InlineCover = {
+  path: Path
+  continuesLeft: boolean
+  continuesRight: boolean
+}
+
+export type InlineCommentInfo = {
+  commentId: string
+  active: boolean
+  kind: CommentKind
+  continuesLeft: boolean
+  continuesRight: boolean
+}
+
 export type ContainerIndex = {
   text: string
   segments: FlatSegment[]
+  codeSpans: CodeSpan[]
 }
 
 /**
@@ -21,6 +38,7 @@ export type ContainerIndex = {
  */
 export function indexContainerText(node: Node, basePath: Path): ContainerIndex {
   const segments: FlatSegment[] = []
+  const codeSpans: CodeSpan[] = []
   let offset = 0
   const walk = (current: Descendant, path: Path) => {
     if (Text.isText(current)) {
@@ -42,8 +60,12 @@ export function indexContainerText(node: Node, basePath: Path): ContainerIndex {
     if (current.type === 'image-inline' || current.type === 'image-block' || current.type === 'image-row-caret') {
       return
     }
+    const startOffset = offset
     for (let i = 0; i < current.children.length; i++) {
       walk(current.children[i], [...path, i])
+    }
+    if (current.type === 'inline-code' && offset > startOffset) {
+      codeSpans.push({ path, start: startOffset, end: offset })
     }
   }
   if (Element.isElement(node)) {
@@ -51,7 +73,7 @@ export function indexContainerText(node: Node, basePath: Path): ContainerIndex {
       walk(node.children[i], [...basePath, i])
     }
   }
-  return { text: segments.map(s => s.text).join(''), segments }
+  return { text: segments.map(s => s.text).join(''), segments, codeSpans }
 }
 
 function slatePointToFlatOffset(index: ContainerIndex, point: Point, edge: 'start' | 'end'): number | null {
@@ -71,16 +93,27 @@ function slatePointToFlatOffset(index: ContainerIndex, point: Point, edge: 'star
   return index.segments.length ? index.text.length : null
 }
 
-function flatSpanToSlateRange(index: ContainerIndex, start: number, end: number): { range: Range; mathPaths: Path[] } | null {
+function flatSpanToSlateRange(
+  index: ContainerIndex,
+  start: number,
+  end: number,
+): { range: Range; mathPaths: Path[]; mathCovers: InlineCover[]; codeCovers: InlineCover[] } | null {
   if (start >= end || !index.segments.length) return null
   let anchor: Point | null = null
   let focus: Point | null = null
   const mathPaths: Path[] = []
+  const mathCovers: InlineCover[] = []
+  const codeCovers: InlineCover[] = []
 
   for (const seg of index.segments) {
     if (seg.end <= start || seg.start >= end) continue
     if (seg.kind === 'math') {
       mathPaths.push(seg.path)
+      mathCovers.push({
+        path: seg.path,
+        continuesLeft: start < seg.start,
+        continuesRight: end > seg.end,
+      })
       if (!anchor) anchor = { path: [...seg.path, 0], offset: 0 }
       focus = { path: [...seg.path, 0], offset: 0 }
       continue
@@ -90,8 +123,17 @@ function flatSpanToSlateRange(index: ContainerIndex, start: number, end: number)
     if (!anchor) anchor = { path: seg.path, offset: localStart }
     focus = { path: seg.path, offset: localEnd }
   }
+  for (const code of index.codeSpans) {
+    if (start <= code.start && end >= code.end) {
+      codeCovers.push({
+        path: code.path,
+        continuesLeft: start < code.start,
+        continuesRight: end > code.end,
+      })
+    }
+  }
   if (!anchor || !focus) return null
-  return { range: { anchor, focus }, mathPaths }
+  return { range: { anchor, focus }, mathPaths, mathCovers, codeCovers }
 }
 
 /**
@@ -204,6 +246,8 @@ export type ResolvedComment = {
   blockPath: Path
   range: Range | null
   mathPaths: Path[]
+  mathCovers: InlineCover[]
+  codeCovers: InlineCover[]
   /** Offset within block/cell for stable document-order sorting. */
   offset: number
   /** True when the owning block exists, even if the exact quote text was edited away. */
@@ -255,6 +299,8 @@ export function resolveCommentInEditor(editor: Editor, comment: NoteComment): Re
           blockPath: [blockIndex],
           range: mapped.range,
           mathPaths: mapped.mathPaths,
+          mathCovers: mapped.mathCovers,
+          codeCovers: mapped.codeCovers,
           offset: span[0],
           anchored: true,
         }
@@ -267,6 +313,8 @@ export function resolveCommentInEditor(editor: Editor, comment: NoteComment): Re
       blockPath: [blockIndex],
       range: null,
       mathPaths: [],
+      mathCovers: [],
+      codeCovers: [],
       offset: 0,
       anchored: false,
     }
@@ -287,6 +335,8 @@ export function resolveCommentInEditor(editor: Editor, comment: NoteComment): Re
           blockPath: [i],
           range: mapped.range,
           mathPaths: mapped.mathPaths,
+          mathCovers: mapped.mathCovers,
+          codeCovers: mapped.codeCovers,
           offset: span[0],
           anchored: true,
         }
@@ -309,8 +359,10 @@ export type ResolvedCommentMap = {
   ordered: NoteComment[]
   /** Per-root-block decoration ranges (for O(1) Slate `decorate` lookup). */
   byBlock: Map<Node, CommentDecorationRange[]>
-  /** Set of covered inline-math element Nodes -> { active, commentId, kind }. */
-  byMath: Map<Node, { commentId: string; active: boolean; kind: CommentKind }>
+  /** Set of covered inline-math element Nodes -> comment decoration metadata. */
+  byMath: Map<Node, InlineCommentInfo>
+  /** Set of fully covered inline-code element Nodes -> comment decoration metadata. */
+  byCode: Map<Node, InlineCommentInfo>
 }
 
 /**
@@ -324,10 +376,36 @@ export function buildResolvedCommentMap(
 ): ResolvedCommentMap {
   const resolved = new Map<string, ResolvedComment>()
   const byBlock = new Map<Node, CommentDecorationRange[]>()
-  const byMath = new Map<Node, { commentId: string; active: boolean; kind: CommentKind }>()
+  const byMath = new Map<Node, InlineCommentInfo>()
+  const byCode = new Map<Node, InlineCommentInfo>()
 
   if (!comments.length) {
-    return { resolved, ordered: [], byBlock, byMath }
+    return { resolved, ordered: [], byBlock, byMath, byCode }
+  }
+
+  const mergeInlineCover = (
+    map: Map<Node, InlineCommentInfo>,
+    covers: readonly InlineCover[],
+    comment: NoteComment,
+    isActive: boolean,
+  ) => {
+    for (const cover of covers) {
+      if (!Node.has(editor, cover.path)) continue
+      const targetNode = Node.get(editor, cover.path)
+      const existing = map.get(targetNode)
+      if (!existing || isActive || (existing.kind === 'note' && comment.kind === 'question' && !existing.active)) {
+        map.set(targetNode, {
+          commentId: comment.id,
+          active: isActive,
+          kind: comment.kind,
+          continuesLeft: cover.continuesLeft || !!existing?.continuesLeft,
+          continuesRight: cover.continuesRight || !!existing?.continuesRight,
+        })
+      } else if (cover.continuesLeft || cover.continuesRight) {
+        existing.continuesLeft = existing.continuesLeft || cover.continuesLeft
+        existing.continuesRight = existing.continuesRight || cover.continuesRight
+      }
+    }
   }
 
   for (const comment of comments) {
@@ -353,15 +431,8 @@ export function buildResolvedCommentMap(
       bloCommentKind: comment.kind,
     })
 
-    for (const mathPath of res.mathPaths) {
-      if (Node.has(editor, mathPath)) {
-        const mathNode = Node.get(editor, mathPath)
-        const existing = byMath.get(mathNode)
-        if (!existing || isActive || (existing.kind === 'note' && comment.kind === 'question' && !existing.active)) {
-          byMath.set(mathNode, { commentId: comment.id, active: isActive, kind: comment.kind })
-        }
-      }
-    }
+    mergeInlineCover(byMath, res.mathCovers, comment, isActive)
+    mergeInlineCover(byCode, res.codeCovers, comment, isActive)
   }
 
   const ordered = [...comments].sort((a, b) => {
@@ -380,7 +451,7 @@ export function buildResolvedCommentMap(
     return (a.line ?? Infinity) - (b.line ?? Infinity)
   })
 
-  return { resolved, ordered, byBlock, byMath }
+  return { resolved, ordered, byBlock, byMath, byCode }
 }
 
 /** Compute the H1..H5 heading breadcrumb above `blockIndex` for sidebar display and AI export. */

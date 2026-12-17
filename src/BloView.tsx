@@ -1,6 +1,6 @@
 import type BloEditorPlugin from './main';
 import { ui } from "./wysimark/utils/translations"
-import { FileSystemAdapter, FileView, WorkspaceLeaf, TFile, normalizePath, Plugin, App, MarkdownRenderer, Component, Scope, setIcon, Notice, MarkdownView, resolveSubpath, htmlToMarkdown } from 'obsidian';
+import { FileSystemAdapter, FileView, WorkspaceLeaf, TFile, normalizePath, Plugin, App, MarkdownRenderer, Component, Scope, setIcon, Menu, Notice, MarkdownView, resolveSubpath, htmlToMarkdown } from 'obsidian';
 import { NoteSync, NoteSyncConflict, NoteSyncView, validateWrite, lockElement } from './note-sync';
 import { getLanguage } from './wysimark/utils/translations';
 import { Editor, Node, Range, Transforms, Element as SlateElement } from 'slate';
@@ -650,7 +650,6 @@ export class BloView extends FileView {
       if (this.currentFile && this.editor) new NoteExportModal(this).open();
     });
     this.modeAction.after(exportAction);
-    this.modeAction.after(this.addAction('message-square', ui('打开评论面板'), () => { void this.plugin.activateCommentsView(this); }));
     this.modeAction.after(this.addAction('presentation', ui('演示模式'), () => { void this.togglePresentation(); }));
     this.scope = new Scope(this.app.scope);
     this.scope.register(null, null, (event) => {
@@ -663,6 +662,17 @@ export class BloView extends FileView {
 
   getViewType(): string {
     return VIEW_TYPE_BLO;
+  }
+
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    if (source === 'more-options' && this.currentFile) {
+      menu.addItem(item => item
+        .setSection('pane')
+        .setTitle(ui('用原生编辑器打开'))
+        .setIcon('file-code')
+        .onClick(() => { void this.plugin.openInNativeEditor(this.leaf); }));
+    }
   }
 
   /** Obsidian focuses a view through this hook; keep the editor usable. */
@@ -1071,7 +1081,12 @@ export class BloView extends FileView {
     // Markdown-to-Blo handler for drawings and files outside the editing scope.
     const file = state.file ? this.app.vault.getAbstractFileByPath(state.file) : null;
     this.stateReady = true;
-    const redirecting = file instanceof TFile && (isDrawingFile(this.app, file) || (this.plugin.settings.restrictExistingBloTabs && !this.plugin.isFileInEditingScope(file) && !this.plugin.isMemoPanelLeaf(this.leaf, file) && !this.plugin.isPdfExportLeaf(this.leaf)));
+    const manualBlo = file instanceof TFile && this.plugin.isManualBloOverride(this.leaf, file);
+    const redirecting = file instanceof TFile && (
+      isDrawingFile(this.app, file) ||
+      (!manualBlo && this.plugin.isExternalMarkdownExcluded(file) && !this.plugin.isPdfExportLeaf(this.leaf)) ||
+      (!manualBlo && this.plugin.settings.restrictExistingBloTabs && !this.plugin.isFileInEditingScope(file) && !this.plugin.isMemoPanelLeaf(this.leaf, file) && !this.plugin.isPdfExportLeaf(this.leaf))
+    );
     this.openingFile = !redirecting && file instanceof TFile && file.path !== this.currentFile?.path ? file : null;
     if (this.openingFile || !this.currentFile) this.renderEditor();
     if (redirecting) {

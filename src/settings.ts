@@ -14,6 +14,7 @@ export type EditorSettings = {
   defaultHighlightColor: string
   richEditingFolder: string
   restrictExistingBloTabs: boolean
+  excludeExternalMarkdown: boolean
   /** Recommended: managed attachment dedup & deferred cleanup; native: follow Obsidian only. */
   attachmentMode: 'recommended' | 'native'
   enableImageViewer: boolean
@@ -33,6 +34,7 @@ export const DEFAULT_SETTINGS: EditorSettings = {
   defaultHighlightColor: DEFAULT_HIGHLIGHT_COLOR,
   richEditingFolder: '',
   restrictExistingBloTabs: false,
+  excludeExternalMarkdown: true,
   attachmentMode: 'recommended',
   enableImageViewer: false,
   enableDrawings: false,
@@ -173,7 +175,7 @@ export class BloSettingsTab extends PluginSettingTab {
         .onChange(async value => {
           plugin.settings.richEditingFolder = normalizeEditingFolder(value)
           await plugin.saveData(plugin.settings)
-          await plugin.enforceEditingScope()
+          await plugin.enforceEditingScope(undefined, true)
         }))
     new Setting(scopeGroup)
       .setName(ui('已有 Blo Editor 格式的笔记仍用 Blo Editor 打开'))
@@ -183,7 +185,17 @@ export class BloSettingsTab extends PluginSettingTab {
         .onChange(async value => {
           plugin.settings.restrictExistingBloTabs = !value
           await plugin.saveData(plugin.settings)
-          await plugin.enforceEditingScope()
+          await plugin.enforceEditingScope(undefined, true)
+        }))
+    new Setting(scopeGroup)
+      .setName(ui('打开外部 Markdown 时不使用 Blo Editor'))
+      .setDesc(ui('默认开启：在 Obsidian 中打开笔记库外的 Markdown 文件时，保持使用原生编辑器；关闭后按当前编辑范围与默认编辑器规则打开。'))
+      .addToggle(toggle => toggle
+        .setValue(plugin.settings.excludeExternalMarkdown)
+        .onChange(async value => {
+          plugin.settings.excludeExternalMarkdown = value
+          await plugin.saveData(plugin.settings)
+          await plugin.enforceEditingScope(undefined, true)
         }))
     const nativeState = nativeAttachmentSettings(plugin.app)
     const settingsMatch = attachmentSettingsMatch(plugin.app)

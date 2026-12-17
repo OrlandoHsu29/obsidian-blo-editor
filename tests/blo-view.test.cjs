@@ -9,7 +9,7 @@ function compile(path, external, requireFn){
  return m.exports;
 }
 const sync=compile('src/note-sync.ts',[],require);
-class FileView {} class MarkdownView extends FileView {} class TFile {}
+class FileView { async setState() {} } class MarkdownView extends FileView {} class TFile {}
 const identity=()=>{};
 const stub=new Proxy(identity,{get:()=>identity});
 const obsidian={FileView,MarkdownView,TFile,Notice:class {},Scope:class {}};
@@ -80,5 +80,42 @@ test('block navigation waits for the target document editor and cancels if the v
   v.editorFile=f.file;const callback=timers.values().next().value;timers.clear();callback();assert.equal(calls,1);
   v.editorFile={};v.navigateToBlock('target');const stale=timers.values().next().value;timers.clear();v.currentFile={path:'other.md'};stale();
   assert.equal(calls,1);assert.equal(timers.size,0);
+ }finally{global.window=beforeWindow}
+});
+
+test('external Markdown detection distinguishes vault files and redirects BloView tabs when excluded',async()=>{
+ const scope=compile('src/editing-scope.ts',[],require);
+ const externalWithRealPath=Object.assign(new TFile(),{path:'file:E:/tmp/ext.md',parent:null,getRealPath:()=> 'E:/tmp/ext.md'});
+ const externalViaManager=Object.assign(new TFile(),{path:'file:E:/tmp/mgr.md',parent:null});
+ const vaultNamedFileColon=Object.assign(new TFile(),{path:'file:notes.md',parent:{path:'/'}});
+ const vaultNormal=Object.assign(new TFile(),{path:'folder/note.md',parent:{path:'folder'}});
+ const mockApp={vault:{externalFileManager:{getLoadedFile:p=>p===externalViaManager.path?externalViaManager:null}}};
+ assert.equal(scope.isExternalFile(externalWithRealPath,mockApp),true);
+ assert.equal(scope.isExternalFile(externalViaManager,mockApp),true);
+ assert.equal(scope.isExternalFile({path:'file:E:/tmp/fallback.md',parent:null}),true);
+ assert.equal(scope.isExternalFile(vaultNamedFileColon,mockApp),false);
+ assert.equal(scope.isExternalFile(vaultNormal,mockApp),false);
+
+ const timers=[],switched=[];
+ const beforeWindow=global.window;
+ global.window={setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout:()=>{}};
+ try{
+  const v=Object.create(BloView.prototype);
+  const leaf={view:v,setViewState:async s=>{switched.push(s)}};
+  Object.assign(v,{
+   app:{vault:{getAbstractFileByPath:p=>p===externalWithRealPath.path?externalWithRealPath:null},workspace:{activeLeaf:leaf}},
+   leaf,viewRedirect:null,currentFile:null,renderEditor:()=>{},
+   plugin:{settings:{restrictExistingBloTabs:false},isManualBloOverride:()=>false,isExternalMarkdownExcluded:f=>scope.isExternalFile(f,mockApp),isPdfExportLeaf:()=>false,isFileInEditingScope:()=>true,isMemoPanelLeaf:()=>false},
+  });
+  await v.setState({file:externalWithRealPath.path,mode:'source'},{history:false});
+  assert.equal(timers.length,1);
+  timers[0]();
+  assert.deepEqual(switched,[{type:'markdown',state:{file:externalWithRealPath.path,mode:'source'},active:true}]);
+  timers.length=0;switched.length=0;
+  v.plugin.isManualBloOverride=()=>true;
+  v.updateModeUI=()=>{};
+  await v.setState({file:externalWithRealPath.path,mode:'source'},{history:false});
+  assert.equal(timers.length,0);
+  assert.deepEqual(switched,[]);
  }finally{global.window=beforeWindow}
 });

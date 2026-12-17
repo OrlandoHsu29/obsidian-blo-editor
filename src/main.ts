@@ -1,4 +1,4 @@
-import { isPathInEditingScope } from './editing-scope';
+import { isExternalFile, isPathInEditingScope } from './editing-scope';
 import { installImageViewerIntegration } from './image-viewer-integration';
 import { ui } from "./wysimark/utils/translations"
 import { createEditorStyleCache } from './style-cache';
@@ -84,7 +84,8 @@ export default class BloEditorPlugin extends Plugin {
     await this.app.workspace.revealLeaf(leaf);
     if (focusCommentId && leaf.view instanceof CommentsView) leaf.view.revealComment(focusCommentId);
   }
-  private nativeLeaves = new WeakSet<WorkspaceLeaf>();
+  private nativeLeaves = new WeakMap<WorkspaceLeaf, string>();
+  private manualBloLeaves = new WeakMap<WorkspaceLeaf, string>();
   private openingLeaves = new WeakSet<WorkspaceLeaf>();
   private pdfExportLeaves = new WeakSet<WorkspaceLeaf>();
   private bloFormatCache = new WeakMap<TFile, { mtime: number; size: number; result: Promise<boolean> }>();
@@ -135,6 +136,7 @@ export default class BloEditorPlugin extends Plugin {
       if (!this.disposed) startAttachmentCleanup(this.app, () => this.settings);
     });
     this.settings.showListGuides = this.settings.showListGuides !== false;
+    this.settings.excludeExternalMarkdown = this.settings.excludeExternalMarkdown !== false;
     delete (this.settings as EditorSettings & { autoLinkTitle?: boolean }).autoLinkTitle;
     delete (this.settings as any).deleteEmbeddedAttachments;
     delete (this.settings as any).deleteImageAttachments;
@@ -172,8 +174,20 @@ export default class BloEditorPlugin extends Plugin {
     // Register the Wysimark view
     this.registerView(VIEW_TYPE_BLO, (leaf) => new BloView(leaf, this));
     this.registerView(VIEW_TYPE_BLO_COMMENTS, (leaf) => new CommentsView(leaf, this));
-    this.registerEvent(this.app.workspace.on('file-menu', (menu, file, source) => {
-      if (!source.includes('file-explorer') || !(file instanceof TFile) || file.extension !== 'md' || isDrawingFile(this.app, file)) return;
+    this.registerEvent(this.app.workspace.on('file-menu', (menu, file, source, leaf) => {
+      if (!(file instanceof TFile) || file.extension !== 'md' || isDrawingFile(this.app, file)) return;
+      if (source === 'more-options') {
+        const targetLeaf = leaf ?? this.app.workspace.activeLeaf;
+        if (targetLeaf?.view instanceof MarkdownView && targetLeaf.view.file?.path === file.path) {
+          menu.addItem(item => item
+            .setSection('pane')
+            .setTitle(ui('用 Blo Editor 打开'))
+            .setIcon('blocks')
+            .onClick(() => { void this.openInBloEditor(targetLeaf); }));
+        }
+        return;
+      }
+      if (!source.includes('file-explorer')) return;
       menu.addItem(item => item.setTitle(ui('导出笔记')).setIcon('file-output').setSection('action').onClick(() => {
         void this.exportFile(file).catch(error => new Notice(ui('笔记导出失败：') + String(error).slice(0, 300)));
       }));
@@ -257,11 +271,6 @@ export default class BloEditorPlugin extends Plugin {
       view.navigateToHeading(heading.__bloSourceHeading??heading.heading, heading.position.start.line,heading.__bloHeadingIndex);
     }, { capture: true });
 
-    // Add ribbon icon to show/toggle the view
-    this.addRibbonIcon('pencil', this.manifest.name, () => {
-      void this.activateBloView();
-    });
-
     // Add command to toggle sidebar
     this.addCommand({
       id: 'toggle-sidebar',
@@ -272,10 +281,7 @@ export default class BloEditorPlugin extends Plugin {
     });
     this.addCommand({ id: 'open-native-editor', name: ui("在当前标签打开原生编辑器"), callback: async () => {
       const leaf = this.app.workspace.activeLeaf;
-      if (!leaf || !(leaf.view instanceof BloView) || !leaf.view.currentFile) return;
-      const file = leaf.view.currentFile; await leaf.view.saveFile(); this.nativeLeaves.add(leaf);
-      await leaf.setViewState({ type: 'markdown', state: { file: file.path, mode: 'source', source: false }, active: true });
-      leaf.view.containerEl.addClass('blo-memo-native');
+      if (leaf) await this.openInNativeEditor(leaf);
     }});
     this.editorHotkeys = installEditorHotkeys(this, () => this.app.workspace.getActiveViewOfType(BloView)?.editor ?? undefined);
     if (!this.settings.nativeShortcutMigrationVersion) {
@@ -361,6 +367,50 @@ export default class BloEditorPlugin extends Plugin {
   }
   isFileInEditingScope(file: TFile): boolean {
     return file.extension === 'md' && isPathInEditingScope(file.path, this.settings.richEditingFolder);
+  }
+  isExternalMarkdownExcluded(file: TFile): boolean {
+    return this.settings.excludeExternalMarkdown && isExternalFile(file, this.app as unknown as { vault?: { externalFileManager?: { getLoadedFile?: (path: string) => unknown } } });
+  }
+  isManualBloOverride(leaf: WorkspaceLeaf, file: TFile): boolean {
+    return this.manualBloLeaves.get(leaf) === file.path;
+  }
+  private isNativeOverride(leaf: WorkspaceLeaf, file: TFile): boolean {
+    return this.nativeLeaves.get(leaf) === file.path;
+  }
+  async openInBloEditor(leaf: WorkspaceLeaf): Promise<void> {
+    if (this.disposed || !(leaf.view instanceof MarkdownView) || !leaf.view.file || this.openingLeaves.has(leaf)) return;
+    const view = leaf.view;
+    const file = view.file;
+    if (file.extension !== 'md' || isDrawingFile(this.app, file)) return;
+    const mode = view.getMode();
+    this.openingLeaves.add(leaf);
+    try {
+      await view.save();
+      if (this.disposed || leaf.view !== view || view.file?.path !== file.path) return;
+      this.nativeLeaves.delete(leaf);
+      this.manualBloLeaves.set(leaf, file.path);
+      const navigation = takeNativeNavigation(leaf, file.path);
+      await leaf.setViewState({ type: VIEW_TYPE_BLO, state: { file: file.path, mode }, active: leaf === this.app.workspace.activeLeaf }, navigation);
+    } finally {
+      this.openingLeaves.delete(leaf);
+    }
+  }
+  async openInNativeEditor(leaf: WorkspaceLeaf): Promise<void> {
+    if (this.disposed || !(leaf.view instanceof BloView) || !leaf.view.currentFile || this.openingLeaves.has(leaf)) return;
+    const view = leaf.view;
+    const file = view.currentFile;
+    const mode = view.getMode();
+    this.openingLeaves.add(leaf);
+    try {
+      await view.saveFile();
+      if (this.disposed || leaf.view !== view || view.currentFile !== file) return;
+      this.manualBloLeaves.delete(leaf);
+      this.nativeLeaves.set(leaf, file.path);
+      await leaf.setViewState({ type: 'markdown', state: { file: file.path, mode, source: false }, active: leaf === this.app.workspace.activeLeaf });
+      if (this.isMemoPanelLeaf(leaf, file)) leaf.view.containerEl.addClass('blo-memo-native');
+    } finally {
+      this.openingLeaves.delete(leaf);
+    }
   }
   /** The quick memo popout keeps its own single note; only Blo-owned tabs are scoped. */
   isMemoPanelLeaf(leaf: WorkspaceLeaf, file?: TFile | null): boolean {
@@ -516,16 +566,24 @@ export default class BloEditorPlugin extends Plugin {
       new NoteExportModal(view, cleanup).open();
     } catch (error) { cleanup(); throw error; }
   }
-  async enforceEditingScope(onlyLeaf?: WorkspaceLeaf): Promise<void> {
-    if (!this.settings.restrictExistingBloTabs) return;
+  async enforceEditingScope(onlyLeaf?: WorkspaceLeaf, ignoreManual = false): Promise<void> {
+    if (!this.settings.restrictExistingBloTabs && !this.settings.excludeExternalMarkdown) return;
     for (const leaf of onlyLeaf ? [onlyLeaf] : this.app.workspace.getLeavesOfType(VIEW_TYPE_BLO)) {
       const view = leaf.view;
-      if (!(view instanceof BloView) || !view.currentFile || this.isFileInEditingScope(view.currentFile) || this.isMemoPanelLeaf(leaf, view.currentFile) || isDrawingFile(this.app, view.currentFile) || this.openingLeaves.has(leaf) || this.pdfExportLeaves.has(leaf)) continue;
+      if (!(view instanceof BloView) || !view.currentFile || isDrawingFile(this.app, view.currentFile) || this.openingLeaves.has(leaf) || this.pdfExportLeaves.has(leaf)) continue;
+      if (!ignoreManual && this.isManualBloOverride(leaf, view.currentFile)) continue;
+      const blockedByExternal = this.isExternalMarkdownExcluded(view.currentFile);
+      const blockedByScope = this.settings.restrictExistingBloTabs && !this.isFileInEditingScope(view.currentFile) && !this.isMemoPanelLeaf(leaf, view.currentFile);
+      if (!blockedByExternal && !blockedByScope) continue;
       const file = view.currentFile, mode = view.getMode();
       this.openingLeaves.add(leaf);
       try {
         await view.saveFile();
-        if (!this.settings.restrictExistingBloTabs || leaf.view !== view || view.currentFile !== file || this.isFileInEditingScope(file) || this.isMemoPanelLeaf(leaf, file)) continue;
+        if (!ignoreManual && this.isManualBloOverride(leaf, file)) continue;
+        const stillBlockedByExternal = this.isExternalMarkdownExcluded(file);
+        const stillBlockedByScope = this.settings.restrictExistingBloTabs && !this.isFileInEditingScope(file) && !this.isMemoPanelLeaf(leaf, file);
+        if ((!stillBlockedByExternal && !stillBlockedByScope) || leaf.view !== view || view.currentFile !== file) continue;
+        this.manualBloLeaves.delete(leaf);
         await leaf.setViewState({ type: 'markdown', state: { file: file.path, mode }, active: leaf === this.app.workspace.activeLeaf });
       } finally { this.openingLeaves.delete(leaf); }
     }
@@ -536,7 +594,7 @@ export default class BloEditorPlugin extends Plugin {
     if (this.disposed || memoPanel && (!this.settings.enableMemoPanel || !memoPanelEnabled(this.app))) return;
     // The memo panel is an explicit choice, so it opens with Blo outside the editing scope.
     const outsideScope = !memoPanel && !this.isFileInEditingScope(file);
-    if (file.extension !== 'md' || isDrawingFile(this.app, file) || (!this.settings.preferRichEditing && !memoPanel) || this.nativeLeaves.has(leaf) || this.openingLeaves.has(leaf) ||
+    if (file.extension !== 'md' || isDrawingFile(this.app, file) || this.isExternalMarkdownExcluded(file) || (!this.settings.preferRichEditing && !memoPanel) || this.isNativeOverride(leaf, file) || this.openingLeaves.has(leaf) ||
       (this.settings.restrictExistingBloTabs && outsideScope) ||
       !(leaf.view instanceof MarkdownView) || leaf.view.file?.path !== file.path) return;
     const mode = leaf.view.getMode();
@@ -556,7 +614,7 @@ export default class BloEditorPlugin extends Plugin {
         if (!await cached.result) return;
       }
       if (this.disposed || memoPanel !== this.isMemoPanelLeaf(leaf, file) || memoPanel && (!this.settings.enableMemoPanel || !memoPanelEnabled(this.app)) ||
-        (!this.settings.preferRichEditing && !memoPanel) || (this.settings.restrictExistingBloTabs && outsideScope) || this.nativeLeaves.has(leaf) || isDrawingFile(this.app, file) || !(leaf.view instanceof MarkdownView) || leaf.view.file?.path !== file.path) return;
+        this.isExternalMarkdownExcluded(file) || (!this.settings.preferRichEditing && !memoPanel) || (this.settings.restrictExistingBloTabs && outsideScope) || this.isNativeOverride(leaf, file) || isDrawingFile(this.app, file) || !(leaf.view instanceof MarkdownView) || leaf.view.file?.path !== file.path) return;
       leaf.view.containerEl.addClass('blo-note-switching');
       const navigation = takeNativeNavigation(leaf, file.path);
       await leaf.setViewState({ type: VIEW_TYPE_BLO, state: { file: file.path, mode }, active: leaf === this.app.workspace.activeLeaf }, navigation);
@@ -613,7 +671,7 @@ export default class BloEditorPlugin extends Plugin {
       await openDrawing(this.app, activeFile);
       return;
     }
-    if (activeFile && this.settings.restrictExistingBloTabs && !this.isFileInEditingScope(activeFile)) {
+    if (activeFile && (this.isExternalMarkdownExcluded(activeFile) || (this.settings.restrictExistingBloTabs && !this.isFileInEditingScope(activeFile)))) {
       await this.enforceEditingScope(workspace.activeLeaf ?? undefined);
       return;
     }

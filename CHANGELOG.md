@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.3 — 2026-12-17
+
+### 中文
+
+- 合并工具栏缩进按钮：将「增加缩进」与「减少缩进」合并为单个下拉项并移至「清除格式」左侧，二级菜单以分割线分隔 2 项缩进与 2 项回退操作。
+- 新增外部 Markdown 文件排除设置（默认开启）：在「编辑范围」中新增「打开外部 Markdown 时不使用 Blo Editor」，在 Obsidian 中打开笔记库外的 `.md` 文件时默认保持原生编辑器打开；同时移除左侧边栏冗余的 Blo Editor 图标及视图右上角重复的「打开评论面板」按钮，并在视图右上角 `...` 折叠菜单中提供「用 Blo Editor 打开」/「用原生编辑器打开」双向切换（手动切换自动放行，不弹回）。
+- 评论与下划线连贯视觉升级：
+  - 评论划线接入连续行内测量机制，横跨行内代码与行内公式时保持连贯不断开，并改为宽松虚线样式（`1.5px` 虚线、保留疑问琥珀色与注释蓝色配色），与笔记正文样式清晰区分且支持与高亮/删除线叠加。
+  - 常规下划线统一改为 `1.5px` 跟随字色的底部边框，与行内代码、行内公式齐平衔接。
+- 修复表格块跳转闪烁高亮多出外框一圈的问题，仅高亮表格本体。
+- 补充 README 中英文划线评论与章节 Q&A 介绍及最新截图。
+
+### English
+
+- Merge toolbar indent & outdent into a single dropdown button positioned before **Clear formatting**, with a divider separating the two indent actions and two outdent actions.
+- Exclude external Markdown files from Blo Editor by default: add **Do not open external Markdown files in Blo Editor** (enabled by default) under **Editing scope** so `.md` files outside the vault stay in Obsidian's native editor. Remove the left ribbon icon and redundant header comment-panel button, and add **Open in Blo Editor** / **Open in native editor** to the view's `...` More options menu with manual override support.
+- Continuous comment highlights & unified underline styling:
+  - Extend the continuous inline-mark band measurement to inline comments across inline code and inline math, styled with a breathable `1.5px` dashed underline (amber for questions, blue for notes) that composes cleanly with note highlights and strikethrough.
+  - Unify standard text underline on a `1.5px` `currentColor` bottom border aligned seamlessly across text, inline code, and inline math.
+- Scope table block jump-flash highlighting to the inner table instead of an outer wrapper halo.
+- Document inline comments and section Q&A in both English and Chinese READMEs with an updated screenshot.
+
+
 ## 0.3.2 — 2026-12-17
 
 ### 中文

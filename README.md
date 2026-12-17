@@ -32,6 +32,17 @@ Select text and choose **Copy as AI quote** from the context menu, or use the cu
 
 ![AI collaboration settings show the note Skill, directory rules and AI quote instructions](assets/tour-ai-collaboration.png)
 
+## Inline comments and section Q&A
+
+Select text in paragraphs, inline math, or table cells and click the toolbar comment icon or choose **Add comment** from the context menu. Browse comments in the right sidebar across **All**, **Note**, and **Question** tabs with pagination. Switch between **Question** and **Note** while drafting or editing via the bottom-left icon picker or `Tab`; comment bodies render as rich Markdown, and hovering a passage badge or `Ctrl/Cmd+Click`ing a highlighted span jumps straight to its card.
+
+- **Questions (amber)**: collect open questions while reading, copy the current page of pending questions for AI in one click (automatically skipping items already organized into Q&A, with compact heading paths and line numbers), or use **Reply in Q&A** to jump to a focused blank line under the parent section's Q&A—or click the adjacent paste icon to convert a copied AI reply (including HTML tables, formulas, and multi-level headings) into indented lists right inside Q&A.
+- **Notes (blue)**: attach margin explanations to passages without including them in AI prompts or cluttering the note body.
+
+Comment metadata is stored cleanly in a trailing `blo-comments:v1` block. When exporting a note, toggle **Include comments** to merge unorganized comments into section Q&A lists automatically.
+
+![Inline question and note underlines, an organized section Q&A, and the right-sidebar comments panel](assets/tour-comments.png)
+
 ## Text, sketches and references together
 
 Embed editable **Excalidraw** drawings, resize their previews, open the drawing to work on it, then return to the note. Combine them with syntax-highlighted code, LaTeX formulas, colors, highlights and task lists.

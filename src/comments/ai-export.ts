@@ -79,16 +79,22 @@ export function buildCommentsAiPrompt({
   const bodyMd = markdown ?? editor.getMarkdown()
   const lineMap = resolveCommentLinesInMarkdown(bodyMd, targets)
   const allNotes = targets.every(c => c.kind === 'note')
-  const singleNote = allNotes && targets.length === 1
+  const isSingle = targets.length === 1
+
+  const intro = allNotes
+    ? (mode === 'minimal'
+        ? ui('请参考以下笔记划线与批注处理我的请求（如修改或补充对应文段）。优先查看本机笔记对应行号附近上下文，需要更多背景时再按需展开阅读。')
+        : ui('请参考以下笔记划线与批注处理我的请求（如修改或补充对应文段）。已附局部上下文，需要更多背景时可按本机路径与行号渐进读取。'))
+    : isSingle
+      ? (mode === 'minimal'
+          ? ui('请回答以下笔记疑问。优先结合本机笔记对应行号附近上下文作答，需要更完整背景时再按需展开阅读。')
+          : ui('请回答以下笔记疑问。已附局部上下文，需要更多背景时可按本机路径与行号渐进读取。'))
+      : (mode === 'minimal'
+          ? ui('请按 #1、#2 编号逐条回答以下笔记疑问。优先结合本机笔记对应行号附近上下文作答，需要更完整背景时再按需展开阅读。')
+          : ui('请按 #1、#2 编号逐条回答以下笔记疑问。已附局部上下文，需要更多背景时可按本机路径与行号渐进读取。'))
 
   const lines: string[] = [
-    allNotes
-      ? (mode === 'minimal'
-          ? ui('请参考以下笔记划线位置与批注说明处理我的请求（如按批注修改或补充对应文段）。不要通读整篇笔记，仅按给定本机路径与行号局部读取前后少量行作为上下文。')
-          : ui('请参考以下笔记划线位置与批注说明处理我的请求（如按批注修改或补充对应文段）。已附带精简上下文；仅当上下文不足时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。'))
-      : (mode === 'minimal'
-          ? ui('请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。不要通读整篇笔记，仅按给定本机路径与行号局部读取每条前后少量行作为上下文。')
-          : ui('请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。每条已附带精简上下文；仅当某条上下文不足以准确作答时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。')),
+    intro,
     '',
     `- **${ui('本机笔记路径')}**：${codeSpan(notePath)}`,
   ]
@@ -106,7 +112,7 @@ export function buildCommentsAiPrompt({
       lastSection = section
     }
 
-    if (singleNote) {
+    if (isSingle) {
       lines.push('')
       if (line) lines.push(`> ${ui('位置')}：${ui('约 L{line}', { line })}`)
     } else {

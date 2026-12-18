@@ -326,11 +326,25 @@ test('AI batch export includes only question items, slices table context, and su
     includeNotes: true,
   });
   assert.ok(notePrompt);
-  assert.ok(notePrompt.includes('请参考以下笔记划线位置与批注说明处理我的请求'));
+  assert.ok(notePrompt.includes('请参考以下笔记划线与批注处理我的请求'));
+  assert.ok(!notePrompt.includes('不要通读整篇笔记'));
   assert.ok(notePrompt.includes('**批注／修改意见**：这是一条注释说明'));
   assert.ok(notePrompt.includes('划线原文：`压差高达 1.1V`'));
   assert.ok(!notePrompt.includes('#### #1'), 'single note AI quote omits multi-question numbering');
   assert.ok(!notePrompt.includes('**疑问**'));
+
+  const singleQuestionPrompt = buildCommentsAiPrompt({
+    editor,
+    notePath: 'E:/Vault/电源系统搭建.md',
+    comments: [comments[1]],
+    mode: 'minimal',
+  });
+  assert.ok(singleQuestionPrompt);
+  assert.ok(singleQuestionPrompt.includes('请回答以下笔记疑问。'));
+  assert.ok(!singleQuestionPrompt.includes('逐条'));
+  assert.ok(!singleQuestionPrompt.includes('不要通读整篇笔记'));
+  assert.ok(!singleQuestionPrompt.includes('#### #1'));
+  assert.ok(singleQuestionPrompt.includes('**疑问**：满电也会掉压吗？'));
 });
 
 test('organizing comments into Q&A places Q&A at the parent heading end (e.g. H3 under H2), combines sibling H3 comments into one Q&A, strips inner dividers, and supports single-step batch organize', () => {

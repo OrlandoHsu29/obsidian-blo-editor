@@ -56,6 +56,7 @@ export function buildCommentsAiPrompt({
   notePath,
   comments,
   mode = 'standard',
+  includeNotes = false,
   htmlToMarkdown = html => html,
   markdown,
 }: {
@@ -63,23 +64,31 @@ export function buildCommentsAiPrompt({
   notePath: string
   comments: readonly NoteComment[]
   mode?: CommentExportMode
+  includeNotes?: boolean
   htmlToMarkdown?: (html: string) => string
   markdown?: string
 }): string | null {
   const resolvedMap = getResolvedComments(editor)
-  const isPendingQuestion = (c: NoteComment) => c.kind === 'question' && !findOrganizedQaBlock(editor, c)
-  const questionSet = new Set(comments.filter(isPendingQuestion).map(c => c.id))
-  const ordered = resolvedMap.ordered.filter(c => questionSet.has(c.id))
-  const targets = ordered.length ? ordered : comments.filter(isPendingQuestion)
+  const isEligible = (c: NoteComment) =>
+    c.kind === 'note' ? includeNotes : !findOrganizedQaBlock(editor, c)
+  const eligibleIds = new Set(comments.filter(isEligible).map(c => c.id))
+  const ordered = resolvedMap.ordered.filter(c => eligibleIds.has(c.id))
+  const targets = ordered.length ? ordered : comments.filter(isEligible)
   if (!targets.length) return null
 
   const bodyMd = markdown ?? editor.getMarkdown()
   const lineMap = resolveCommentLinesInMarkdown(bodyMd, targets)
+  const allNotes = targets.every(c => c.kind === 'note')
+  const singleNote = allNotes && targets.length === 1
 
   const lines: string[] = [
-    mode === 'minimal'
-      ? ui('请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。不要通读整篇笔记，仅按给定本机路径与行号局部读取每条前后少量行作为上下文。')
-      : ui('请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。每条已附带精简上下文；仅当某条上下文不足以准确作答时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。'),
+    allNotes
+      ? (mode === 'minimal'
+          ? ui('请参考以下笔记划线位置与批注说明处理我的请求（如按批注修改或补充对应文段）。不要通读整篇笔记，仅按给定本机路径与行号局部读取前后少量行作为上下文。')
+          : ui('请参考以下笔记划线位置与批注说明处理我的请求（如按批注修改或补充对应文段）。已附带精简上下文；仅当上下文不足时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。'))
+      : (mode === 'minimal'
+          ? ui('请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。不要通读整篇笔记，仅按给定本机路径与行号局部读取每条前后少量行作为上下文。')
+          : ui('请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。每条已附带精简上下文；仅当某条上下文不足以准确作答时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。')),
     '',
     `- **${ui('本机笔记路径')}**：${codeSpan(notePath)}`,
   ]
@@ -97,8 +106,13 @@ export function buildCommentsAiPrompt({
       lastSection = section
     }
 
-    const lineTag = line ? ` (${ui('约 L{line}', { line })})` : ''
-    lines.push('', `#### #${num}${lineTag}`)
+    if (singleNote) {
+      lines.push('')
+      if (line) lines.push(`> ${ui('位置')}：${ui('约 L{line}', { line })}`)
+    } else {
+      const lineTag = line ? ` (${ui('约 L{line}', { line })})` : ''
+      lines.push('', `#### #${num}${lineTag}`)
+    }
     lines.push(`> ${ui('划线原文')}：${codeSpan(comment.quote)}`)
 
     if (mode === 'standard' && res) {
@@ -109,7 +123,8 @@ export function buildCommentsAiPrompt({
       }
     }
 
-    lines.push(`**${ui('疑问')}**：${comment.body.trim()}`)
+    const label = comment.kind === 'note' ? ui('批注／修改意见') : ui('疑问')
+    lines.push(`**${label}**：${comment.body.trim()}`)
   })
 
   lines.push('')

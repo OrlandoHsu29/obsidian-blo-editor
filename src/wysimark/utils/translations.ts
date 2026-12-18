@@ -887,7 +887,7 @@ export const uiMessages = {
   "确认删除": { zh: "确认删除", en: "Confirm" },
   "编辑评论": { zh: "编辑评论", en: "Edit comment" },
   "删除评论": { zh: "删除评论", en: "Delete comment" },
-  "复制此条给 AI": { zh: "复制此条给 AI", en: "Copy this question for AI" },
+  "复制此条给 AI": { zh: "复制此条给 AI", en: "Copy for AI" },
   "已整理为 Q&A，删除正文中的对应 Q&A 后可修改类型": { zh: "已整理为 Q&A，删除正文中的对应 Q&A 后可修改类型", en: "Organized into Q&A; delete the Q&A block in the note to change type" },
   "定位到正文": { zh: "定位到正文", en: "Jump to passage" },
   "原文已变更": { zh: "原文已变更", en: "Text changed" },
@@ -901,14 +901,19 @@ export const uiMessages = {
   "未找到该评论对应的正文位置": { zh: "未找到该评论对应的正文位置", en: "Could not locate the commented passage" },
   "当前笔记没有待解答的疑问": { zh: "当前笔记没有待解答的疑问", en: "No questions in this note" },
   "已复制该条疑问给 AI": { zh: "已复制该条疑问给 AI", en: "Question copied for AI" },
+  "已复制该条注释为 AI 引用": { zh: "已复制该条注释为 AI 引用", en: "Note copied as AI quote" },
   "已复制本页 {count} 条疑问给 AI": { zh: "已复制本页 {count} 条疑问给 AI", en: "Copied {count} questions on this page for AI" },
   "已复制 {count} 条疑问给 AI": { zh: "已复制 {count} 条疑问给 AI", en: "Copied {count} questions for AI" },
   "请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。不要通读整篇笔记，仅按给定本机路径与行号局部读取每条前后少量行作为上下文。": { zh: "请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。不要通读整篇笔记，仅按给定本机路径与行号局部读取每条前后少量行作为上下文。", en: "Answer each note question below by number (#1, #2, ...). Do not read the entire note; read only a few lines around each given line number if needed." },
   "请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。每条已附带精简上下文；仅当某条上下文不足以准确作答时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。": { zh: "请逐条回答以下笔记疑问（按 #1、#2 编号对应回复）。每条已附带精简上下文；仅当某条上下文不足以准确作答时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。", en: "Answer each note question below by number (#1, #2, ...). Compact local context is included; only read a few lines around the given line number in the local note when more context is needed—do not read the whole file." },
+  "请参考以下笔记划线位置与批注说明处理我的请求（如按批注修改或补充对应文段）。不要通读整篇笔记，仅按给定本机路径与行号局部读取前后少量行作为上下文。": { zh: "请参考以下笔记划线位置与批注说明处理我的请求（如按批注修改或补充对应文段）。不要通读整篇笔记，仅按给定本机路径与行号局部读取前后少量行作为上下文。", en: "Follow the highlighted excerpt and annotation below to handle my request (for example, revise or expand the quoted passage). Do not read the entire note; read only a few surrounding lines at the given local path and line number if needed." },
+  "请参考以下笔记划线位置与批注说明处理我的请求（如按批注修改或补充对应文段）。已附带精简上下文；仅当上下文不足时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。": { zh: "请参考以下笔记划线位置与批注说明处理我的请求（如按批注修改或补充对应文段）。已附带精简上下文；仅当上下文不足时，再按给定本机路径与行号局部读取前后少量行，不要通读整篇笔记。", en: "Follow the highlighted excerpt and annotation below to handle my request (for example, revise or expand the quoted passage). Compact local context is included; only read a few surrounding lines at the given local path and line number when more context is needed—do not read the whole file." },
   "约 L{line}": { zh: "约 L{line}", en: "~L{line}" },
+  "位置": { zh: "位置", en: "Location" },
   "划线原文": { zh: "划线原文", en: "Highlighted text" },
   "局部上下文": { zh: "局部上下文", en: "Local context" },
-  "疑问": { zh: "疑问", en: "Question" }
+  "疑问": { zh: "疑问", en: "Question" },
+  "批注／修改意见": { zh: "批注／修改意见", en: "Note / Instruction" }
 } as const
 export type Language = 'zh' | 'en'
 export type TranslationKey = keyof typeof translations.en

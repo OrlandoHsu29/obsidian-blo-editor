@@ -838,9 +838,10 @@ export class BloView extends FileView {
     const editor = this.editor;
     const all = getEditorComments(editor);
     const idSet = Array.isArray(target) ? new Set(target) : null;
+    const isSingleTarget = typeof target === 'string';
     const isPendingQuestion = (c: NoteComment) => c.kind === 'question' && !findOrganizedQaBlock(editor, c);
-    const subset = typeof target === 'string'
-      ? all.filter(c => c.id === target && isPendingQuestion(c))
+    const subset = isSingleTarget
+      ? all.filter(c => c.id === target && (c.kind === 'note' || isPendingQuestion(c)))
       : idSet
         ? all.filter(c => isPendingQuestion(c) && idSet.has(c.id))
         : all.filter(isPendingQuestion);
@@ -855,6 +856,7 @@ export class BloView extends FileView {
       notePath: fullPath,
       comments: subset,
       mode,
+      includeNotes: isSingleTarget,
       htmlToMarkdown,
     });
     if (!prompt) {
@@ -867,8 +869,8 @@ export class BloView extends FileView {
     } catch {
       void this.contentEl.ownerDocument.defaultView?.navigator.clipboard?.writeText(prompt);
     }
-    new Notice(typeof target === 'string'
-      ? ui('已复制该条疑问给 AI')
+    new Notice(isSingleTarget
+      ? (subset[0].kind === 'note' ? ui('已复制该条注释为 AI 引用') : ui('已复制该条疑问给 AI'))
       : idSet
         ? ui('已复制本页 {count} 条疑问给 AI', { count: subset.length })
         : ui('已复制 {count} 条疑问给 AI', { count: subset.length }));

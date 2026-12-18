@@ -715,7 +715,7 @@ function CommentsPanel({
                 )}
 
                 <div className={`blo-comment-card-tools${confirmingDelete ? ' is-visible' : ''}`} onClick={e => e.stopPropagation()}>
-                  {isQuestion && !organizedQa && !confirmingDelete && (
+                  {(!isQuestion || !organizedQa) && !confirmingDelete && (
                     <button
                       type="button"
                       className="blo-comment-icon-btn"

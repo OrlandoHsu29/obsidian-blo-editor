@@ -12,8 +12,10 @@ export type CommentState = {
   comments: NoteComment[]
   activeId: string | null
   draft: CommentDraft | null
+  /** Increments only when a new draft session begins (not when toggling draft kind). */
+  draftSession: number
   version: number
-  /** Increments only when editor-body comment decorations (anchors or activeId) change. */
+  /** Increments only when editor-body comment decorations (anchors, activeId, or draft) change. */
   decorationVersion: number
 }
 
@@ -25,6 +27,7 @@ type StoreEntry = {
     children: Editor['children']
     comments: NoteComment[]
     activeId: string | null
+    draft: CommentDraft | null
     map: ResolvedCommentMap
   }
 }
@@ -55,7 +58,7 @@ function getEntry(editor: Editor): StoreEntry {
   let entry = stores.get(editor)
   if (!entry) {
     entry = {
-      state: { comments: [], activeId: null, draft: null, version: 0, decorationVersion: 0 },
+      state: { comments: [], activeId: null, draft: null, draftSession: 0, version: 0, decorationVersion: 0 },
       listeners: new Set(),
     }
     stores.set(editor, entry)
@@ -99,6 +102,7 @@ export function setEditorComments(editor: Editor, comments: NoteComment[]): void
     comments,
     activeId: entry.state.activeId && comments.some(c => c.id === entry.state.activeId) ? entry.state.activeId : null,
     draft: null,
+    draftSession: entry.state.draftSession,
     version: entry.state.version + 1,
     decorationVersion: entry.state.decorationVersion + 1,
   }
@@ -122,8 +126,21 @@ export function setActiveCommentId(editor: Editor, activeId: string | null): voi
 
 export function setCommentDraft(editor: Editor, draft: CommentDraft | null): void {
   const entry = getEntry(editor)
-  entry.state = { ...entry.state, draft, version: entry.state.version + 1 }
-  for (const listener of entry.listeners) listener()
+  if (!draft && !entry.state.draft) return
+  const nextDraft = draft ? { ...draft, kind: draft.kind ?? 'question' } : null
+  entry.state = {
+    ...entry.state,
+    draft: nextDraft,
+    draftSession: nextDraft ? entry.state.draftSession + 1 : entry.state.draftSession,
+  }
+  emit(entry, false, true)
+}
+
+export function setCommentDraftKind(editor: Editor, kind: CommentKind): void {
+  const entry = getEntry(editor)
+  if (!entry.state.draft || (entry.state.draft.kind ?? 'question') === kind) return
+  entry.state = { ...entry.state, draft: { ...entry.state.draft, kind } }
+  emit(entry, false, true)
 }
 
 export function addEditorComment(
@@ -237,16 +254,16 @@ export function deleteEditorComment(editor: Editor, id: string): void {
   emit(entry, true, true)
 }
 
-/** Memoized per `(editor.children, comments, activeId)` for O(1) Slate decorate lookups. */
+/** Memoized per `(editor.children, comments, activeId, draft)` for O(1) Slate decorate lookups. */
 export function getResolvedComments(editor: Editor): ResolvedCommentMap {
   const entry = getEntry(editor)
-  const { comments, activeId } = entry.state
+  const { comments, activeId, draft } = entry.state
   const cached = entry.cache
-  if (cached && cached.children === editor.children && cached.comments === comments && cached.activeId === activeId) {
+  if (cached && cached.children === editor.children && cached.comments === comments && cached.activeId === activeId && cached.draft === draft) {
     return cached.map
   }
-  const map = buildResolvedCommentMap(editor, comments, activeId)
-  entry.cache = { children: editor.children, comments, activeId, map }
+  const map = buildResolvedCommentMap(editor, comments, activeId, draft)
+  entry.cache = { children: editor.children, comments, activeId, draft, map }
   return map
 }
 
@@ -255,7 +272,7 @@ export function getMathCommentDecoration(
   node: Node,
 ): InlineCommentInfo | undefined {
   const entry = stores.get(editor)
-  if (!entry || !entry.state.comments.length) return undefined
+  if (!entry || (!entry.state.comments.length && !entry.state.draft)) return undefined
   return getResolvedComments(editor).byMath.get(node)
 }
 
@@ -264,6 +281,6 @@ export function getInlineCodeCommentDecoration(
   node: Node,
 ): InlineCommentInfo | undefined {
   const entry = stores.get(editor)
-  if (!entry || !entry.state.comments.length) return undefined
+  if (!entry || (!entry.state.comments.length && !entry.state.draft)) return undefined
   return getResolvedComments(editor).byCode.get(node)
 }

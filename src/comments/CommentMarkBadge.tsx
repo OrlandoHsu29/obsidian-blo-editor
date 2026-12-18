@@ -7,6 +7,7 @@ import { isPointerSelecting } from '../blocks/pointer-selection'
 import { useEditorFocused } from '../wysimark/entry/use-editor-focused'
 import { getTableAxisSelection, subscribeTableAxisSelection, tableCellSelection } from '../wysimark/table-plugin/cell-selection'
 import { ui } from '../wysimark/utils/translations'
+import { DRAFT_COMMENT_ID } from './anchor'
 import { getEditorCommentState, getResolvedComments, subscribeEditorComments } from './store'
 
 const BADGE_SIZE = 22
@@ -22,7 +23,7 @@ function findCommentIdAtPoint(editor: Editor, point: Point): string | null {
   const ranges = resolved.byBlock.get(rootNode)
   if (ranges) {
     for (const range of ranges) {
-      if (!range.bloCommentId) continue
+      if (!range.bloCommentId || range.bloCommentId === DRAFT_COMMENT_ID) continue
       const [start, end] = Range.edges(range)
       if (Point.compare(point, start) >= 0 && Point.compare(point, end) <= 0) {
         return range.bloCommentId
@@ -30,6 +31,7 @@ function findCommentIdAtPoint(editor: Editor, point: Point): string | null {
     }
   }
   for (const [mathNode, info] of resolved.byMath) {
+    if (info.commentId === DRAFT_COMMENT_ID) continue
     try {
       const mathPath = ReactEditor.findPath(editor, mathNode)
       if (Path.isAncestor(mathPath, point.path)) return info.commentId
@@ -187,7 +189,7 @@ function CommentMarkBadgeInner({ readOnly }: { readOnly: boolean }) {
       const target = isDomElement(event.target) ? event.target : null
       const mark = target?.closest<HTMLElement>('[data-blo-comment-id]')
       const id = mark && host!.contains(mark) ? mark.dataset.bloCommentId : undefined
-      if (!id) return
+      if (!id || id === DRAFT_COMMENT_ID) return
       clearHideTimer(win)
       setHoverId(prev => (prev === id ? prev : id))
     }
@@ -216,7 +218,7 @@ function CommentMarkBadgeInner({ readOnly }: { readOnly: boolean }) {
       ) {
         const mark = target?.closest<HTMLElement>('[data-blo-comment-id]')
         const id = mark && host!.contains(mark) ? mark.dataset.bloCommentId : undefined
-        if (id) {
+        if (id && id !== DRAFT_COMMENT_ID) {
           event.preventDefault()
           event.stopPropagation()
           clearHideTimer(win)

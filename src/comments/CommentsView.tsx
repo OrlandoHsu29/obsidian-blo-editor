@@ -16,6 +16,7 @@ import {
   getResolvedComments,
   setActiveCommentId,
   setCommentDraft,
+  setCommentDraftKind,
   subscribeEditorComments,
   syncQaBlockPresence,
   updateEditorComment,
@@ -294,11 +295,11 @@ function CommentsPanel({
   const [filter, setFilter] = React.useState<FilterTab>('all')
   const [page, setPage] = React.useState(1)
   const [draftBody, setDraftBody] = React.useState('')
-  const [draftKind, setDraftKind] = React.useState<CommentKind>('question')
   const [editingId, setEditingId] = React.useState<string | null>(null)
   const [editingBody, setEditingBody] = React.useState('')
   const [editingKind, setEditingKind] = React.useState<CommentKind>('question')
   const [pendingDeleteId, setPendingDeleteId] = React.useState<string | null>(null)
+  const draftCardRef = React.useRef<HTMLDivElement>(null)
   const draftInputRef = React.useRef<HTMLTextAreaElement>(null)
   const listRef = React.useRef<HTMLDivElement>(null)
   const pendingJumpIdRef = React.useRef<string | null>(null)
@@ -332,18 +333,41 @@ function CommentsPanel({
   )
 
   const draft = state?.draft ?? null
+  const draftKind: CommentKind = draft?.kind ?? 'question'
+  const draftSession = state?.draftSession ?? 0
   const activeId = state?.activeId ?? null
 
   React.useEffect(() => {
-    if (!draft) return
+    if (!draft || !editor) return
     setDraftBody('')
-    setDraftKind(filter === 'note' ? 'note' : 'question')
+    if (filter === 'note') setCommentDraftKind(editor, 'note')
     setFilter('all')
     setPage(1)
     if (listRef.current) listRef.current.scrollTop = 0
     const timer = window.setTimeout(() => draftInputRef.current?.focus(), 20)
     return () => window.clearTimeout(timer)
-  }, [draft])
+  }, [draftSession, editor])
+
+  // Dismiss the unsaved draft (and clear its preview highlight) when clicking outside the draft card.
+  React.useEffect(() => {
+    if (!draft || !editor) return
+    const doc = listRef.current?.ownerDocument ?? document
+    const win = doc.defaultView ?? window
+    let listening = false
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (target && draftCardRef.current?.contains(target)) return
+      setCommentDraft(editor, null)
+    }
+    const frame = win.requestAnimationFrame(() => {
+      listening = true
+      doc.addEventListener('pointerdown', onOutsidePointerDown, true)
+    })
+    return () => {
+      win.cancelAnimationFrame(frame)
+      if (listening) doc.removeEventListener('pointerdown', onOutsidePointerDown, true)
+    }
+  }, [!!draft, draftSession, editor])
 
   const lastRevealSeqRef = React.useRef(0)
 
@@ -585,7 +609,16 @@ function CommentsPanel({
 
       <div className="blo-comments-list" ref={listRef}>
         {draft && (
-          <div className="blo-comment-card is-draft" data-comment-kind={draftKind}>
+          <div
+            ref={draftCardRef}
+            className="blo-comment-card is-draft"
+            data-comment-kind={draftKind}
+            onBlur={e => {
+              const next = e.relatedTarget as Node | null
+              if (!next || draftCardRef.current?.contains(next)) return
+              setCommentDraft(editor, null)
+            }}
+          >
             <div className="blo-comment-card-head">
               <CommentKindIcon kind={draftKind} />
               <span className="blo-comment-badge">{ui('新评论')}</span>
@@ -604,11 +637,17 @@ function CommentsPanel({
                 setDraftBody,
                 submitDraft,
                 () => setCommentDraft(editor, null),
-                () => setDraftKind(prev => (prev === 'question' ? 'note' : 'question')),
+                () => setCommentDraftKind(editor, draftKind === 'question' ? 'note' : 'question'),
               )}
             />
             <div className="blo-comment-editor-actions">
-              <CommentKindSwitch value={draftKind} onChange={setDraftKind} />
+              <CommentKindSwitch
+                value={draftKind}
+                onChange={next => {
+                  setCommentDraftKind(editor, next)
+                  draftInputRef.current?.focus()
+                }}
+              />
               <div className="blo-comment-editor-btns">
                 <button type="button" className="blo-comment-btn" onClick={() => setCommentDraft(editor, null)}>
                   {ui('取消')}

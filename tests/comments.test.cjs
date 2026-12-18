@@ -36,8 +36,15 @@ const {
   extractCommentsFromMarkdown,
   appendCommentsToMarkdown,
   captureCommentDraft,
+  DRAFT_COMMENT_ID,
   resolveCommentInEditor,
   buildResolvedCommentMap,
+  getEditorCommentState,
+  getInlineCodeCommentDecoration,
+  getMathCommentDecoration,
+  getResolvedComments,
+  setCommentDraft,
+  setCommentDraftKind,
   findOrganizedQaBlock,
   insertCommentIntoQa,
   insertCommentsIntoQa,
@@ -664,4 +671,56 @@ test('insertCommentIntoQa with pasted reply converts multi-level headings and La
   assert.equal(editor.children[qaIdx + 5].type, 'unordered-list-item');
   assert.equal(editor.children[qaIdx + 5].depth, 3);
   assert.equal(editor.children.some(n => n.type === 'horizontal-rule'), false, 'inner --- should be stripped');
+});
+
+test('comment draft immediately decorates text, inline code, and inline math, updates kind live, and clears on cancel', () => {
+  const editor = makeEditor([
+    {
+      type: 'paragraph',
+      __blockId: 'blo-draft-p',
+      children: [
+        { text: '使用 ' },
+        { type: 'inline-code', children: [{ text: 'MAX98357A' }] },
+        { text: ' 与 ' },
+        { type: 'math-inline', latex: 'I=0.4A', children: [{ text: '' }] },
+        { text: ' 供电' },
+      ],
+    },
+  ]);
+  const draft = captureCommentDraft(editor, {
+    anchor: { path: [0, 0], offset: 0 },
+    focus: { path: [0, 4], offset: 3 },
+  });
+  assert.ok(draft);
+
+  setCommentDraft(editor, draft);
+  const s1 = getEditorCommentState(editor);
+  assert.equal(s1.draftSession, 1);
+  assert.equal(s1.comments.length, 0);
+  const m1 = getResolvedComments(editor);
+  assert.equal(m1.ordered.length, 0);
+  assert.equal(m1.byBlock.get(editor.children[0])?.length, 1);
+  assert.equal(m1.byBlock.get(editor.children[0])[0].bloCommentId, DRAFT_COMMENT_ID);
+  assert.equal(m1.byBlock.get(editor.children[0])[0].bloCommentKind, 'question');
+  assert.equal(m1.byBlock.get(editor.children[0])[0].bloCommentActive, true);
+  assert.equal(getInlineCodeCommentDecoration(editor, editor.children[0].children[1])?.kind, 'question');
+  assert.equal(getMathCommentDecoration(editor, editor.children[0].children[3])?.kind, 'question');
+
+  // Switching draft kind updates preview decoration color live without starting a new draft session.
+  setCommentDraftKind(editor, 'note');
+  const s2 = getEditorCommentState(editor);
+  assert.equal(s2.draftSession, 1);
+  assert.ok(s2.decorationVersion > s1.decorationVersion);
+  assert.equal(getResolvedComments(editor).byBlock.get(editor.children[0])[0].bloCommentKind, 'note');
+  assert.equal(getInlineCodeCommentDecoration(editor, editor.children[0].children[1])?.kind, 'note');
+  assert.equal(getMathCommentDecoration(editor, editor.children[0].children[3])?.kind, 'note');
+
+  // Cancelling/dismissing draft clears all temporary decorations cleanly.
+  setCommentDraft(editor, null);
+  const m3 = getResolvedComments(editor);
+  assert.equal(m3.byBlock.size, 0);
+  assert.equal(m3.byCode.size, 0);
+  assert.equal(m3.byMath.size, 0);
+  assert.equal(getInlineCodeCommentDecoration(editor, editor.children[0].children[1]), undefined);
+  assert.equal(getMathCommentDecoration(editor, editor.children[0].children[3]), undefined);
 });

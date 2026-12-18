@@ -134,7 +134,7 @@ export function Editable({
     useCallback(listener => subscribeEditorComments(editor, listener), [editor]),
     useCallback(() => {
       const state = getEditorCommentState(editor)
-      return state.comments.length ? state.decorationVersion : -1
+      return state.comments.length || state.draft ? state.decorationVersion : -1
     }, [editor]),
     useCallback(() => -1, []),
   )

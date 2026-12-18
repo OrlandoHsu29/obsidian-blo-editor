@@ -6,6 +6,9 @@ import type { CommentDraft, CommentKind, NoteComment } from './types'
 
 const CONTEXT_CHARS = 12
 
+/** Reserved non-persisted decoration ID for an unsaved comment draft preview. */
+export const DRAFT_COMMENT_ID = '__blo-draft__'
+
 type FlatSegment =
   | { kind: 'text'; path: Path; start: number; end: number; text: string }
   | { kind: 'math'; path: Path; start: number; end: number; text: string }
@@ -366,27 +369,29 @@ export type ResolvedCommentMap = {
 }
 
 /**
- * Resolve all comments once per `(editor.children, comments, activeId)` snapshot
- * so Slate's per-node `decorate` stays O(1) and never scans the document on keystrokes.
+ * Resolve all comments (plus any unsaved draft preview) once per
+ * `(editor.children, comments, activeId, draft)` snapshot so Slate's per-node
+ * `decorate` stays O(1) and never scans the document on keystrokes.
  */
 export function buildResolvedCommentMap(
   editor: Editor,
   comments: readonly NoteComment[],
   activeCommentId: string | null,
+  draft: CommentDraft | null = null,
 ): ResolvedCommentMap {
   const resolved = new Map<string, ResolvedComment>()
   const byBlock = new Map<Node, CommentDecorationRange[]>()
   const byMath = new Map<Node, InlineCommentInfo>()
   const byCode = new Map<Node, InlineCommentInfo>()
 
-  if (!comments.length) {
+  if (!comments.length && !draft) {
     return { resolved, ordered: [], byBlock, byMath, byCode }
   }
 
   const mergeInlineCover = (
     map: Map<Node, InlineCommentInfo>,
     covers: readonly InlineCover[],
-    comment: NoteComment,
+    comment: Pick<NoteComment, 'id' | 'kind'>,
     isActive: boolean,
   ) => {
     for (const cover of covers) {
@@ -408,15 +413,14 @@ export function buildResolvedCommentMap(
     }
   }
 
-  for (const comment of comments) {
-    const res = resolveCommentInEditor(editor, comment)
-    if (!res) continue
-    resolved.set(comment.id, res)
-    const isActive = activeCommentId === comment.id
-    if (!res.range) continue
-
+  const addDecorations = (
+    res: ResolvedComment,
+    comment: Pick<NoteComment, 'id' | 'kind'>,
+    isActive: boolean,
+  ) => {
+    if (!res.range) return
     const rootNode = editor.children[res.blockIndex]
-    if (!rootNode) continue
+    if (!rootNode) return
     let list = byBlock.get(rootNode)
     if (!list) {
       list = []
@@ -430,9 +434,31 @@ export function buildResolvedCommentMap(
       bloCommentId: comment.id,
       bloCommentKind: comment.kind,
     })
-
     mergeInlineCover(byMath, res.mathCovers, comment, isActive)
     mergeInlineCover(byCode, res.codeCovers, comment, isActive)
+  }
+
+  for (const comment of comments) {
+    const res = resolveCommentInEditor(editor, comment)
+    if (!res) continue
+    resolved.set(comment.id, res)
+    addDecorations(res, comment, activeCommentId === comment.id)
+  }
+
+  if (draft) {
+    const draftKind: CommentKind = draft.kind ?? 'question'
+    const draftComment: NoteComment = {
+      id: DRAFT_COMMENT_ID,
+      ...(draft.block ? { block: draft.block } : {}),
+      ...(draft.cell ? { cell: draft.cell } : {}),
+      quote: draft.quote,
+      ...(draft.pre ? { pre: draft.pre } : {}),
+      ...(draft.suf ? { suf: draft.suf } : {}),
+      body: '',
+      kind: draftKind,
+    }
+    const res = resolveCommentInEditor(editor, draftComment)
+    if (res) addDecorations(res, draftComment, true)
   }
 
   const ordered = [...comments].sort((a, b) => {

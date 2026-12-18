@@ -30,6 +30,8 @@ export type CommentDraft = {
   suf?: string
   /** Temporary fallback path if block ID was not yet assigned. */
   blockIndex?: number
+  /** Preview tag while composing (`question` by default). */
+  kind?: CommentKind
 }
 
 export type CommentExportMode = 'standard' | 'minimal'

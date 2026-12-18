@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.4 — 2026-12-18
+
+### 中文
+
+- 新建评论即时划线预览与失焦撤销：划选文段发起评论后，正文（含连续跨行内代码与行内公式）立即呈现对应的划线评论样式，并在切换「疑问 / 注释」类型时实时同步颜色；点击评论框外区域、失焦或取消时自动关闭草稿并清除临时划线。
+- 注释卡片支持「复制此条给 AI」并优化提示词策略：
+  - 为「注释」卡片提供单条「复制此条给 AI」按钮，采用面向批注/修改意见的独立提示词模板（`**批注／修改意见**`，去掉多题编号），方便将修改或补充意见直接发给 AI。
+  - 优化单条疑问与批量疑问的提示词：单条疑问去掉「逐条」与 `#1` 编号；取消强制禁止通读整篇笔记的限制，改为引导 AI 优先读取行号附近上下文、按需展开阅读。
+- 优化评论卡片头部空间：默认让章节与行号铺满整行，悬停或操作时顶部按钮以带左侧渐变遮罩的浮层覆盖在右侧。
+
+### English
+
+- Live comment draft preview and dismiss-on-blur: starting a comment from a selection immediately previews the comment underline/highlight in the editor (including continuous inline code and inline math) and updates color live when switching between Question and Note; clicking outside the draft card, blurring out, or cancelling automatically discards the draft and clears the preview decoration.
+- Single-note AI quotes and progressive-reading prompts:
+  - Enable the per-card **Copy for AI** button on **Note** cards with a revision-oriented prompt (`**Note / Instruction**`, without multi-question numbering) for sending passage edit/expansion instructions to AI.
+  - Refine single-question prompts to omit multi-item numbering and replace the strict "do not read the entire note" prohibition with concise progressive-reading guidance.
+- Maximize comment card header width: display the full section/line header by default and overlay action buttons on hover/focus with a subtle left fade into the card background.
+
+
 ## 0.3.3 — 2026-12-17
 
 ### 中文

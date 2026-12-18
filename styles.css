@@ -1769,6 +1769,7 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
   animation: blo-comment-card-pulse 720ms ease-out;
 }
 .blo-comment-card-head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1824,17 +1825,24 @@ html.blo-resizing .wysimark-list-guides { position-anchor:initial; left:calc((va
   font-weight: var(--font-medium, 500);
 }
 .blo-comment-card-tools {
-  flex: 0 0 auto;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   gap: 1px;
+  padding-left: 20px;
+  background: linear-gradient(90deg, transparent 0%, var(--blo-comment-card-bg) 18px, var(--blo-comment-card-bg) 100%);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 120ms ease;
 }
 .blo-comment-card:hover .blo-comment-card-tools,
 .blo-comment-card:focus-within .blo-comment-card-tools,
 .blo-comment-card-tools.is-visible {
   opacity: 1;
+  pointer-events: auto;
 }
 .blo-comments-pane button.blo-comment-confirm-delete {
   height: 22px !important;
